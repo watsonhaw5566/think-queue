@@ -35,8 +35,8 @@ class RedisConnectorTest extends TestCase
     }
 
     /**
-     * 非空队列应返回 RedisJob：lPop + zAdd(MULTI/EXEC) 序列
-     * 替代了原先的 Lua 脚本。
+     * 非空队列应返回 RedisJob：lPop 后直接 zAdd 到 reserved（无 MULTI/EXEC）。
+     * 去掉 WATCH 是因为 lPop 无法放在事务内，否则并发冲突会丢任务。
      */
     public function testPopReturnsReservedRedisJob()
     {
@@ -46,10 +46,7 @@ class RedisConnectorTest extends TestCase
             ->with('{queues:default}')
             ->andReturn($payload);
 
-        $this->redis->shouldReceive('multi')->atLeast()->once();
-        // 宽松匹配：只要 zAdd 被调用至少一次就行
-        $this->redis->shouldReceive('zAdd')->atLeast()->once();
-        $this->redis->shouldReceive('exec')->atLeast()->once()->andReturn([1]);
+        $this->redis->shouldReceive('zAdd')->atLeast()->once()->andReturn(1);
 
         $connector = new RedisQueue($this->redis);
         $connector->setApp($this->app);
@@ -75,27 +72,29 @@ class RedisConnectorTest extends TestCase
     }
 
     /**
-     * EXEC 返回 false 表示并发冲突。connector 内部应自动重试
-     * 最多 3 次。此处仅验证重试期间的多次 lPop/multi/exec。
+     * zAdd 写入失败时应把 raw body lPush 回队列头，避免任务丢失。
+     * 这是去掉 WATCH/MULTI/EXEC 后的新可靠性机制。
      */
-    public function testPopRetriesOnWatchConflict()
+    public function testPopPushesBackOnZAddFailure()
     {
         $payload = json_encode(['job' => 'foo', 'data' => ['data']]);
 
-        $this->redis->shouldReceive('lPop')->atLeast(2)
+        $this->redis->shouldReceive('lPop')->once()
             ->with('{queues:default}')
             ->andReturn($payload);
 
-        $this->redis->shouldReceive('multi')->atLeast(2);
-        $this->redis->shouldReceive('zAdd')->atLeast(2);
-        // 第一次 exec 失败，第二次成功
-        $this->redis->shouldReceive('exec')->andReturn(false, [1]);
+        // zAdd 返回 0 表示写入失败（可能 key 冲突或 Redis 异常）
+        $this->redis->shouldReceive('zAdd')->once()->andReturn(0);
+
+        // 关键断言：失败时应 lPush 回队列头
+        $this->redis->shouldReceive('lPush')->once()
+            ->with('{queues:default}', $payload);
 
         $connector = new RedisQueue($this->redis);
         $connector->setApp($this->app);
         $result = $connector->pop();
 
-        $this->assertInstanceOf(RedisJob::class, $result);
+        $this->assertNull($result);
     }
 
     /**

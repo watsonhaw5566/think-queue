@@ -307,7 +307,11 @@ class Redis extends Connector
     }
 
     /**
-     * Retrieve the next job from the queue using WATCH + MULTI/EXEC.
+     * Retrieve the next job from the queue using a two-phase pop with
+     * rollback. We deliberately do NOT use WATCH because lPop runs
+     * outside any transaction — a lost race would otherwise drop the
+     * popped job. On zAdd failure we push the raw body back to the
+     * queue head to avoid losing it.
      *
      * @return array{job: string, reserved: string}|null
      */
@@ -320,50 +324,58 @@ class Redis extends Connector
         $reservedKey = $queue . ':reserved';
         $availableAt = $this->availableAt($this->retryAfter ?? 60);
 
-        return $this->withRedisRetry(function () use ($queue, $reservedKey, $availableAt): ?array {
-            for ($attempt = 0; $attempt < 3; $attempt++) {
-                $this->redis->watch($queue);
-
-                $rawBody = $this->redis->lPop($queue);
-
-                if ($rawBody === false || $rawBody === null) {
-                    $this->redis->unwatch();
-                    return null;
-                }
-
-                $decoded = json_decode((string) $rawBody, true);
-                if (!is_array($decoded)) {
-                    $this->redis->unwatch();
-                    return null;
-                }
-
-                $decoded['attempts'] = (int) ($decoded['attempts'] ?? 0) + 1;
-                $reservedPayload = json_encode($decoded, JSON_UNESCAPED_UNICODE);
-
-                try {
-                    $this->redis->multi();
-                    $this->redis->zAdd($reservedKey, $availableAt, $reservedPayload);
-                    $execResult = $this->redis->exec();
-                } catch (RedisException $e) {
-                    $this->discardMulti();
-                    throw $e;
-                }
-
-                if ($execResult === false) {
-                    continue;
-                }
-
-                return ['job' => (string) $rawBody, 'reserved' => $reservedPayload];
+        $rawBody = $this->withRedisRetry(function () use ($queue): ?string {
+            $result = $this->redis->lPop($queue);
+            if ($result === false || $result === null) {
+                return null;
             }
-
-            return null;
+            return (string) $result;
         });
+
+        if ($rawBody === null) {
+            return null;
+        }
+
+        $decoded = json_decode($rawBody, true);
+        if (!is_array($decoded)) {
+            // payload 损坏且无法修复：移到 failed 集合避免无限循环。
+            try {
+                $this->redis->zAdd($queue . ':failed', $this->currentTime(), $rawBody);
+            } catch (RedisException $e) {
+                // Redis 不可用 — 至少不要让 worker 崩溃。
+            }
+            return null;
+        }
+
+        $decoded['attempts'] = (int) ($decoded['attempts'] ?? 0) + 1;
+        $reservedPayload = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+
+        try {
+            $reservedOk = $this->withRedisRetry(function () use ($reservedKey, $availableAt, $reservedPayload): bool {
+                return (bool) $this->redis->zAdd($reservedKey, $availableAt, $reservedPayload);
+            });
+
+            if (!$reservedOk) {
+                $this->redis->lPush($queue, $rawBody);
+                return null;
+            }
+        } catch (RedisException $e) {
+            try {
+                $this->redis->lPush($queue, $rawBody);
+            } catch (RedisException $pushError) {
+                // 回写也失败 — 交由上层重试，不二次 throw。
+            }
+            return null;
+        }
+
+        return ['job' => $rawBody, 'reserved' => $reservedPayload];
     }
 
     /**
      * Retrieve the next job by blocking-pop. BLPOP cannot run inside
-     * MULTI, so we split into two steps. If zAdd fails, we push the
+     * MULTI, so we split into two steps. If zAdd fails we push the
      * raw body back to the queue head to avoid losing the job.
+     * Corrupted payloads are moved to `:failed` to avoid tight loops.
      *
      * @return array{job: string, reserved: string}|null
      */
@@ -386,7 +398,12 @@ class Redis extends Connector
 
         $decoded = json_decode($rawBody, true);
         if (!is_array($decoded)) {
-            $this->redis->lPush($queue, $rawBody);
+            // payload 损坏且无法修复：移到 failed 集合避免无限循环。
+            try {
+                $this->redis->zAdd($queue . ':failed', $this->currentTime(), $rawBody);
+            } catch (RedisException $e) {
+                // Redis 不可用 — 至少不要让 worker 崩溃。
+            }
             return null;
         }
 
@@ -394,11 +411,11 @@ class Redis extends Connector
         $reservedPayload = json_encode($decoded, JSON_UNESCAPED_UNICODE);
 
         try {
-            $writeSuccess = $this->withRedisRetry(function () use ($reservedKey, $availableAt, $reservedPayload): bool {
+            $reservedOk = $this->withRedisRetry(function () use ($reservedKey, $availableAt, $reservedPayload): bool {
                 return (bool) $this->redis->zAdd($reservedKey, $availableAt, $reservedPayload);
             });
 
-            if (!$writeSuccess) {
+            if (!$reservedOk) {
                 $this->redis->lPush($queue, $rawBody);
                 return null;
             }
@@ -406,7 +423,7 @@ class Redis extends Connector
             try {
                 $this->redis->lPush($queue, $rawBody);
             } catch (RedisException $pushError) {
-                // 回写也失败：交给上层重试，不二次 throw。
+                // 回写也失败 — 交由上层重试，不二次 throw。
             }
             return null;
         }
