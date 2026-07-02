@@ -43,9 +43,9 @@ class Database extends Job
     {
         parent::release($delay);
 
-        $this->delete();
-
-        $this->database->release($this->queue, $this->job, $delay);
+        // 由 connector 在单个事务中执行 "删除原记录 + 插入新记录"，
+        // 避免两步之间异常导致任务丢失。
+        $this->database->releaseAndDelete($this->queue, $this->job, $delay);
     }
 
     public function attempts(): int

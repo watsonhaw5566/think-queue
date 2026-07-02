@@ -155,16 +155,24 @@ class DatabaseConnectorTest extends TestCase
 
     public function testReleaseReleasesJobBackOntoDatabase()
     {
-        $this->db->shouldReceive('name')->with('table')->andReturn($query = m::mock(stdClass::class));
-
         $job           = new stdClass;
+        $job->id       = 42;
         $job->payload  = json_encode(['job' => 'foo', 'data' => []]);
         $job->attempts = 1;
 
-        $query->shouldReceive('insertGetId')->once()->andReturnUsing(function ($array) {
-            $this->assertEquals('default', $array['queue']);
-            $this->assertEquals(1, $array['attempts']);
-            $this->assertNull($array['reserve_time']);
+        $this->db->shouldReceive('transaction')->once()->andReturnUsing(function ($callback) {
+            // 允许同一个 query mock 同时处理 delete 和 insertGetId 路径
+            $query = m::mock(stdClass::class);
+            $this->db->shouldReceive('name')->with('table')->andReturn($query);
+            $query->shouldReceive('where')->with('id', 42)->andReturnSelf();
+            $query->shouldReceive('delete')->once();
+            $query->shouldReceive('insertGetId')->once()->andReturnUsing(function ($array) {
+                $this->assertEquals('default', $array['queue']);
+                $this->assertEquals(1, $array['attempts']);
+                $this->assertNull($array['reserve_time']);
+            });
+
+            return $callback();
         });
 
         $this->connector->release('default', $job, 10);

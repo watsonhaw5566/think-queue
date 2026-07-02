@@ -38,13 +38,6 @@ class Redis extends Connector
     protected ?int $blockFor = null;
 
     /**
-     * Script SHA1 cache (lower-cased method name => sha1).
-     *
-     * @var array<string, string>
-     */
-    private array $scriptCache = [];
-
-    /**
      * Detect "connection went away" or other recoverable Redis errors.
      */
     public static function isRecoverableRedisError(RedisException $e): bool
@@ -60,6 +53,20 @@ class Redis extends Connector
             'timeout',
             'econnreset',
         ]);
+    }
+
+    /**
+     * Safely call DISCARD — ignores "ERR DISCARD without MULTI" when
+     * the connection is not actually in MULTI state. Used by
+     * transactional operations (WATCH/MULTI/EXEC) after a failure.
+     */
+    private function discardMulti(): void
+    {
+        try {
+            $this->redis->discard();
+        } catch (RedisException $e) {
+            // "ERR DISCARD without MULTI" or connection gone — both OK.
+        }
     }
 
     public function __construct($redis, string $default = 'default', int $retryAfter = 60, ?int $blockFor = null)
@@ -219,13 +226,18 @@ class Redis extends Connector
 
         $nextJob = $this->retrieveNextJob($prefixed);
 
-        if (empty($nextJob[0]) || empty($nextJob[1])) {
+        if ($nextJob === null) {
             return null;
         }
 
-        [$job, $reserved] = $nextJob;
-
-        return new RedisJob($this->app, $this, $job, $reserved, $this->connection, $queue);
+        return new RedisJob(
+            $this->app,
+            $this,
+            $nextJob['job'],
+            $nextJob['reserved'],
+            $this->connection,
+            $queue ?? $this->default
+        );
     }
 
     /**
@@ -295,98 +307,111 @@ class Redis extends Connector
     }
 
     /**
-     * Retrieve the next job from the queue using an atomic Lua script.
+     * Retrieve the next job from the queue using WATCH + MULTI/EXEC.
      *
-     * @return array{0: string|null, 1: string|null}
+     * @return array{job: string, reserved: string}|null
      */
-    protected function retrieveNextJob(string $queue): array
+    protected function retrieveNextJob(string $queue): ?array
     {
         if (null !== $this->blockFor) {
             return $this->blockingPop($queue);
         }
 
-        $script = <<<'LUA'
-            local queue = KEYS[1]
-            local reserved = KEYS[2]
-            local availableAt = ARGV[1]
+        $reservedKey = $queue . ':reserved';
+        $availableAt = $this->availableAt($this->retryAfter ?? 60);
 
-            local job = redis.call('LPOP', queue)
-            if job == false then
-                return {false, false}
-            end
+        return $this->withRedisRetry(function () use ($queue, $reservedKey, $availableAt): ?array {
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $this->redis->watch($queue);
 
-            local decoded = cjson.decode(job)
-            decoded.attempts = (decoded.attempts or 0) + 1
-            local reservedPayload = cjson.encode(decoded)
+                $rawBody = $this->redis->lPop($queue);
 
-            redis.call('ZADD', reserved, availableAt, reservedPayload)
-            return {job, reservedPayload}
-        LUA;
+                if ($rawBody === false || $rawBody === null) {
+                    $this->redis->unwatch();
+                    return null;
+                }
 
-        return $this->withRedisRetry(function () use ($script, $queue): array {
-            $result = $this->evalLua($script, 'retrieveNextJob', [
-                $queue,
-                $queue . ':reserved',
-            ], [
-                (string) $this->availableAt($this->retryAfter ?? 60),
-            ]);
+                $decoded = json_decode((string) $rawBody, true);
+                if (!is_array($decoded)) {
+                    $this->redis->unwatch();
+                    return null;
+                }
 
-            if (!is_array($result) || count($result) < 2) {
-                return [null, null];
+                $decoded['attempts'] = (int) ($decoded['attempts'] ?? 0) + 1;
+                $reservedPayload = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+
+                try {
+                    $this->redis->multi();
+                    $this->redis->zAdd($reservedKey, $availableAt, $reservedPayload);
+                    $execResult = $this->redis->exec();
+                } catch (RedisException $e) {
+                    $this->discardMulti();
+                    throw $e;
+                }
+
+                if ($execResult === false) {
+                    continue;
+                }
+
+                return ['job' => (string) $rawBody, 'reserved' => $reservedPayload];
             }
 
-            $job = $result[0] === false ? null : (is_string($result[0]) ? $result[0] : null);
-            $reserved = $result[1] === false ? null : (is_string($result[1]) ? $result[1] : null);
-
-            return [$job, $reserved];
+            return null;
         });
     }
 
     /**
-     * Retrieve the next job by blocking-pop. Uses a Lua script to keep
-     * the "pop → increment attempts → zadd reserved" operation atomic.
+     * Retrieve the next job by blocking-pop. BLPOP cannot run inside
+     * MULTI, so we split into two steps. If zAdd fails, we push the
+     * raw body back to the queue head to avoid losing the job.
      *
-     * @return array{0: string|null, 1: string|null}
+     * @return array{job: string, reserved: string}|null
      */
-    protected function blockingPop(string $queue): array
+    protected function blockingPop(string $queue): ?array
     {
-        // BLPOP cannot be called inside a script/MULTI, so we use it as the
-        // blocking step and then atomically push to reserved with a script.
-        $rawBody = $this->withRedisRetry(function () use ($queue): mixed {
-            return $this->redis->blpop($queue, (int) $this->blockFor);
+        $reservedKey = $queue . ':reserved';
+        $availableAt = $this->availableAt($this->retryAfter ?? 60);
+
+        $rawBody = $this->withRedisRetry(function () use ($queue): ?string {
+            $result = $this->redis->blpop($queue, (int) $this->blockFor);
+            if (empty($result) || !is_array($result) || !isset($result[1]) || !is_string($result[1])) {
+                return null;
+            }
+            return $result[1];
         });
 
-        if (empty($rawBody) || !is_array($rawBody) || !isset($rawBody[1]) || !is_string($rawBody[1])) {
-            return [null, null];
+        if ($rawBody === null) {
+            return null;
         }
 
-        $script = <<<'LUA'
-            local reserved = KEYS[1]
-            local availableAt = ARGV[1]
-            local payload = ARGV[2]
-
-            local decoded = cjson.decode(payload)
-            decoded.attempts = (decoded.attempts or 0) + 1
-            local reservedPayload = cjson.encode(decoded)
-
-            redis.call('ZADD', reserved, availableAt, reservedPayload)
-            return reservedPayload
-        LUA;
-
-        $reserved = $this->withRedisRetry(function () use ($script, $queue, $rawBody): mixed {
-            return $this->evalLua($script, 'blockingPop', [
-                $queue . ':reserved',
-            ], [
-                (string) $this->availableAt($this->retryAfter ?? 60),
-                $rawBody[1],
-            ]);
-        });
-
-        if (!is_string($reserved)) {
-            return [null, null];
+        $decoded = json_decode($rawBody, true);
+        if (!is_array($decoded)) {
+            $this->redis->lPush($queue, $rawBody);
+            return null;
         }
 
-        return [$rawBody[1], $reserved];
+        $decoded['attempts'] = (int) ($decoded['attempts'] ?? 0) + 1;
+        $reservedPayload = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+
+        try {
+            $writeSuccess = $this->withRedisRetry(function () use ($reservedKey, $availableAt, $reservedPayload): bool {
+                return (bool) $this->redis->zAdd($reservedKey, $availableAt, $reservedPayload);
+            });
+
+            if (!$writeSuccess) {
+                $this->redis->lPush($queue, $rawBody);
+                return null;
+            }
+        } catch (RedisException $e) {
+            try {
+                $this->redis->lPush($queue, $rawBody);
+            } catch (RedisException $pushError) {
+                // 回写也失败：交给上层重试，不二次 throw。
+            }
+            return null;
+        }
+
+        return ['job' => $rawBody, 'reserved' => $reservedPayload];
     }
 
     public function deleteReserved(string $queue, RedisJob $job): void
@@ -401,69 +426,46 @@ class Redis extends Connector
 
     public function deleteAndRelease(string $queue, RedisJob $job, int $delay): void
     {
-        $prefixed = $this->getQueue($queue);
-        $reserved = $job->getReservedJob();
+        $prefixed    = $this->getQueue($queue);
+        $reserved    = $job->getReservedJob();
+        $reservedKey = $prefixed . ':reserved';
+        $delayedKey   = $prefixed . ':delayed';
+        $availableAt  = $this->availableAt($delay);
 
-        $this->withRedisRetry(function () use ($prefixed, $reserved, $delay): void {
-            $this->redis->multi();
-            try {
-                $this->redis->zRem($prefixed . ':reserved', $reserved);
-                $this->redis->zAdd($prefixed . ':delayed', $this->availableAt($delay), $reserved);
+        $this->withRedisRetry(function () use ($reservedKey, $delayedKey, $reserved, $availableAt): void {
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $this->redis->watch($reservedKey);
 
-                if (false === $this->redis->exec()) {
-                    $this->redis->discard();
+                $score = $this->redis->zScore($reservedKey, $reserved);
+                if ($score === false || $score === null) {
+                    $this->redis->unwatch();
+                    return;
                 }
-            } catch (RedisException $e) {
+
                 try {
-                    $this->redis->discard();
-                } catch (RedisException $discardException) {
-                    // ignore
+                    $this->redis->multi();
+                    $this->redis->zRem($reservedKey, $reserved);
+                    $this->redis->zAdd($delayedKey, $availableAt, $reserved);
+                    $execResult = $this->redis->exec();
+                } catch (RedisException $e) {
+                    $this->discardMulti();
+                    throw $e;
                 }
-                throw $e;
+
+                if ($execResult === false) {
+                    continue;
+                }
+
+                return;
             }
         });
     }
 
     /**
-     * Run a Lua script on the Redis client, falling back to SCRIPT LOAD
-     * + EVALSHA if the script is not yet in the server cache.
-     *
-     * @param array<int, string> $keys
-     * @param array<int, string> $argv
-     * @return mixed Whatever the Lua script returns.
-     */
-    protected function evalLua(string $script, string $cacheKey, array $keys, array $argv): mixed
-    {
-        $numKeys = count($keys);
-        $args = array_merge($keys, $argv);
-
-        // Try EVALSHA first using a cached SHA1.
-        if (isset($this->scriptCache[$cacheKey])) {
-            try {
-                $result = $this->redis->evalSha(
-                    $this->scriptCache[$cacheKey],
-                    $args,
-                    $numKeys
-                );
-                if ($this->redis->getLastError() === null || !str_contains((string) $this->redis->getLastError(), 'NOSCRIPT')) {
-                    return $result;
-                }
-            } catch (RedisException $e) {
-                if (!str_contains(strtolower($e->getMessage()), 'noscript')) {
-                    throw $e;
-                }
-            }
-        }
-
-        // Fall back to EVAL, which also loads the script into the server cache.
-        $sha = sha1($script);
-        $this->scriptCache[$cacheKey] = $sha;
-
-        return $this->redis->eval($script, $args, $numKeys);
-    }
-
-    /**
      * Wrap a Redis operation with automatic retry on transient failures.
+     * Callers that use MULTI/EXEC should call `discardMulti` inside the
+     * operation's catch block, as we intentionally do not perform a
+     * blanket DISCARD here (it would throw on non-MULTI connections).
      *
      * @template T
      * @param callable(): T $operation

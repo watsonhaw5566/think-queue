@@ -110,16 +110,30 @@ class Database extends Connector
     }
 
     /**
-     * 重新发布任务
+     * 重新发布任务（向后兼容）。实际逻辑委托给 releaseAndDelete，
+     * 保证删除原记录与插入新记录在同一事务中完成，避免任务丢失。
      */
     public function release(string $queue, stdClass $job, int $delay): mixed
     {
-        return $this->pushToDatabase(
-            $queue,
-            is_string($job->payload) ? $job->payload : (string) $job->payload,
-            $delay,
-            (int) $job->attempts
-        );
+        return $this->releaseAndDelete($queue, $job, $delay);
+    }
+
+    /**
+     * 在单个事务中 "删除原记录 + 插入新记录"，保证原子性。
+     *
+     * @param stdClass $job 至少包含 id/payload/attempts
+     */
+    public function releaseAndDelete(string $queue, stdClass $job, int $delay): mixed
+    {
+        $payload = is_string($job->payload) ? $job->payload : (string) $job->payload;
+
+        return $this->db->transaction(function () use ($queue, $job, $delay, $payload): mixed {
+            if (isset($job->id) && $job->id !== null) {
+                $this->db->name($this->table)->where('id', $job->id)->delete();
+            }
+
+            return $this->pushToDatabase($queue, $payload, $delay, (int) $job->attempts);
+        });
     }
 
     /**
@@ -212,10 +226,14 @@ class Database extends Connector
     }
 
     /**
-     * 删除任务。在事务中执行，并使用乐观锁防止重复删除。
+     * 删除任务。使用 SELECT ... FOR UPDATE 锁行后再删除，避免并发下重复操作。
      */
     public function deleteReserved(mixed $id): void
     {
+        if ($id === null) {
+            return;
+        }
+
         $this->db->transaction(function () use ($id): void {
             $row = $this->db->name($this->table)->lock(true)->find($id);
 
