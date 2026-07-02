@@ -29,15 +29,18 @@
     "php": ">=8.0",
     "ext-json": "*",
     "symfony/process": "^7.0",
-    "nesbot/carbon": "^3.0",
-    "ext-redis": "*"
+    "nesbot/carbon": "^3.0"
   },
   "require-dev": {
     "mockery/mockery": "^1.2",
     "phpstan/phpstan": "^2.2",
     "phpunit/phpunit": "^12.0",
     "topthink/framework": "^8.0",
-    "watsonhaw/think-migration": "^4.0"
+    "watsonhaw/think-migration": "^4.0",
+    "ext-redis": "*"
+  },
+  "suggest": {
+    "ext-redis": "Required to use Redis connection."
   },
   "extra": {
     "think": {
