@@ -7,6 +7,7 @@
 - `sync` —— 同步执行（默认，调试用）
 - `database` —— 数据库驱动
 - `redis` —— Redis 驱动
+- `cmq` —— 腾讯云 CMQ（TDMQ-CMQ）消息队列驱动
 - 自定义驱动（传入完整类名即可）
 
 ## 安装
@@ -16,6 +17,13 @@ composer require watsonhaw/think-queue
 ```
 
 安装完成后会自动在 `config/queue.php` 生成配置文件。
+
+### 可选依赖
+
+| 驱动 | 依赖 |
+|------|------|
+| `redis` | PHP 扩展 `redis` |
+| `cmq` | Composer 包 `tencentcloud/common`（腾讯云 SDK 核心包） |
 
 ## 配置
 
@@ -47,6 +55,15 @@ return [
             'timeout'    => 0,
             'persistent' => false,
         ],
+        'cmq' => [
+            'type'                 => 'cmq',
+            'queue'                => 'default',
+            'queue_prefix'         => '',
+            'secret_id'            => '',
+            'secret_key'           => '',
+            'region'               => 'gz',
+            'polling_wait_seconds' => 0,
+        ],
     ],
 
     // 失败任务表配置
@@ -56,6 +73,17 @@ return [
     ],
 ];
 ```
+
+### CMQ 配置项说明
+
+| 配置项 | 默认值 | 说明 |
+|--------|--------|------|
+| `queue` | `default` | 默认队列名 |
+| `queue_prefix` | `''` | 队列名前缀，用于区分多环境/多租户 |
+| `secret_id` | `''` | 腾讯云 API 密钥 SecretId |
+| `secret_key` | `''` | 腾讯云 API 密钥 SecretKey |
+| `region` | `gz` | 腾讯云地域（如 `gz` / `sh` / `ap-beijing` 等） |
+| `polling_wait_seconds` | `0` | ReceiveMessage 长轮询等待时长（0 表示短轮询，最大 30 秒） |
 
 ## 创建任务类
 
@@ -172,7 +200,7 @@ Queue::later(60, SendEmail::class, ['key' => 'value']);
 use think\facade\Queue;
 
 // 立即发布（使用默认连接与队列）
-Queue::push('app\job\SendEmail', ['to' => 'user@example.com']);
+Queue::push('app\job\SendEmail', ['to' => 'user@example.com');
 
 // 指定队列
 Queue::push('app\job\SendEmail', ['to' => 'user@example.com'], 'high');
@@ -189,6 +217,7 @@ Queue::push('app\job\Notification@sendSms', ['to' => '13800138000']);
 - `sync` 驱动：`null`（同步执行完成）
 - `database` 驱动：任务 ID（`int`）
 - `redis` 驱动：`true`（成功时）
+- `cmq` 驱动：消息 `MsgId` 字符串
 
 ## 监听任务并执行
 
@@ -200,6 +229,9 @@ php think queue:work
 
 # 指定连接和队列
 php think queue:work redis --queue=high
+
+# 使用 CMQ 驱动
+php think queue:work cmq --queue=high
 
 # 仅执行一次后退出
 php think queue:work --once
@@ -245,6 +277,32 @@ php think queue:failed-table
 php think migrate:run
 ```
 
+## CMQ 驱动说明
+
+CMQ 驱动基于腾讯云 CMQ（TDMQ-CMQ），使用原生 `SendMessage` / `ReceiveMessage` / `DeleteMessage` 等 JSON API，无需自建消息中间件。
+
+### 关键特点
+
+- **延迟投递**：`later()` 使用 CMQ 原生 `DelaySeconds` 参数，无需应用层维护 delayed/reserved 队列
+- **长轮询**：支持 `PollingWaitSeconds`（0-30 秒），减少空轮询开销
+- **消费确认**：任务执行成功后调用 `$job->delete()`，对应 CMQ `DeleteMessage`
+- **发布与重新入队**：`$job->release(int $delay)` 先删除原消息，再投递一条含最新 `attempts` 的新消息（可带 `DelaySeconds`），使 `maxTries` 与 failed 机制正常工作
+
+### 延迟控制消息
+
+```php
+use think\facade\Queue;
+
+// 立即投递到默认队列（CMQ 队列名：`default`）
+Queue::connection('cmq')->push('app\job\SendEmail', ['to' => 'user@example.com']);
+
+// 延迟 5 分钟投递（CMQ 原生支持）
+Queue::connection('cmq')->later(300, 'app\job\SendEmail', ['to' => 'user@example.com']);
+
+// 使用队列前缀：若配置 `queue_prefix => 'my-app- 则实际队列为 `my-app-high`
+Queue::connection('cmq')->push('app\job\SendEmail', [], 'high');
+```
+
 ## 失败任务管理
 
 | 命令 | 作用 |
@@ -288,4 +346,4 @@ $this->app->event->listen(JobFailed::class, function (JobFailed $event): void {
 |----|------|
 | ThinkPHP | `^8.0` |
 | PHP | `>= 8.0` |
-| 可选扩展 | `redis`（使用 redis 驱动时）、`pcntl`（信号处理，可选） |
+| 可选扩展 | `redis`（使用 redis 驱动时）、`pcntl`（信号处理，可选）、`tencentcloud/common`（使用 cmq 驱动时） |
