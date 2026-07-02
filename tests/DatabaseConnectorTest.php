@@ -64,7 +64,7 @@ class DatabaseConnectorTest extends TestCase
         $job          = new stdClass;
         $job->invalid = "\xc3\x28";
 
-        $queue = $this->getMockForAbstractClass(Connector::class);
+        $queue = m::mock(Connector::class)->makePartial();
         $class = new ReflectionClass(Connector::class);
 
         $createPayload = $class->getMethod('createPayload');
@@ -79,7 +79,7 @@ class DatabaseConnectorTest extends TestCase
     {
         $this->expectException('InvalidArgumentException');
 
-        $queue = $this->getMockForAbstractClass(Connector::class);
+        $queue = m::mock(Connector::class)->makePartial();
         $class = new ReflectionClass(Connector::class);
 
         $createPayload = $class->getMethod('createPayload');
@@ -238,7 +238,7 @@ class DatabaseConnectorTest extends TestCase
 
     public function testCreateObjectPayloadAddsCallQueuedHandler()
     {
-        $queue = $this->getMockForAbstractClass(Connector::class);
+        $queue = m::mock(Connector::class)->makePartial();
         $class = new ReflectionClass(Connector::class);
 
         $createPayload = $class->getMethod('createPayloadArray');
@@ -257,7 +257,7 @@ class DatabaseConnectorTest extends TestCase
 
     public function testCreatePlainPayload()
     {
-        $queue = $this->getMockForAbstractClass(Connector::class);
+        $queue = m::mock(Connector::class)->makePartial();
         $class = new ReflectionClass(Connector::class);
 
         $createPayload = $class->getMethod('createPayloadArray');
@@ -273,7 +273,7 @@ class DatabaseConnectorTest extends TestCase
 
     public function testSetMetaOnPayload()
     {
-        $queue = $this->getMockForAbstractClass(Connector::class);
+        $queue = m::mock(Connector::class)->makePartial();
         $class = new ReflectionClass(Connector::class);
 
         $setMeta = $class->getMethod('setMeta');
@@ -287,7 +287,7 @@ class DatabaseConnectorTest extends TestCase
 
     public function testGetJobExpiration()
     {
-        $queue = $this->getMockForAbstractClass(Connector::class);
+        $queue = m::mock(Connector::class)->makePartial();
 
         $obj = new stdClass;
         $this->assertNull($queue->getJobExpiration($obj));
