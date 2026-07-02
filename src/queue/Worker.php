@@ -45,6 +45,14 @@ class Worker
      */
     private bool $failedMarkedForCurrentJob = false;
 
+    /**
+     * 由 shutdown function 使用：记录超时 job，避免在信号
+     * 上下文中直接触发事件/DB 操作导致进程僵死。
+     *
+     * @var array{0: \think\queue\Job|null, 1: int, 2: string}|null
+     */
+    private static ?array $pendingTimeoutShutdown = null;
+
     public function __construct(Queue $queue, Event $event, Handle $handle, ?Cache $cache = null)
     {
         $this->queue  = $queue;
@@ -78,18 +86,31 @@ class Worker
                 $this->sleep(1);
             }
 
-            $job = $this->getNextJob(
-                $this->queue->connection($connection),
-                $queue
-            );
+            try {
+                $job = $this->getNextJob(
+                    $this->queue->connection($connection),
+                    $queue
+                );
+            } catch (\Throwable $e) {
+                // getNextJob 内部已对单次 pop 做 try/catch；到达这里
+                // 说明后端持续不可用，上报并 sleep 避免 tight loop。
+                $this->handle->report($e);
+                $this->sleep($sleep);
+                continue;
+            }
 
             if ($this->supportsAsyncSignals()) {
-                $this->registerTimeoutHandler($job, $timeout);
+                $this->registerTimeoutHandler($job, $timeout, $connection);
             }
 
             if ($job !== null) {
                 $this->failedMarkedForCurrentJob = false;
-                $this->runJob($job, $connection, $maxTries, $delay);
+                try {
+                    $this->runJob($job, $connection, $maxTries, $delay);
+                } catch (\Throwable $e) {
+                    // runJob 内部已捕获绝大多数异常；最后的兜底。
+                    $this->handle->report($e);
+                }
             } else {
                 $this->sleep($sleep);
             }
@@ -132,39 +153,68 @@ class Worker
     }
 
     /**
-     * 注册超时处理：先尝试清理当前 job，再终止进程。
+     * 注册超时处理。信号中只注册 shutdown function + 干净退出，
+     * 实际 failJob 在 shutdown 阶段（非信号上下文）执行，避免
+     * 在信号处理器中触发事件与用户代码导致进程僵死。
      */
-    protected function registerTimeoutHandler(?Job $job, int $timeout): void
+    protected function registerTimeoutHandler(?Job $job, int $timeout, string $connection = ''): void
     {
         $worker = $this;
 
-        pcntl_signal(SIGALRM, static function () use ($worker, $job, $timeout): void {
-            // 给当前 job 一次失败回调的机会，同时触发事件。
-            if ($job !== null && !$job->hasFailed() && !$job->isDeleted()) {
+        pcntl_signal(SIGALRM, static function () use ($worker, $job, $timeout, $connection): void {
+            if ($job === null || $job->hasFailed() || $job->isDeleted()) {
+                $worker->softStop(1);
+                return;
+            }
+
+            self::$pendingTimeoutShutdown = [$job, $timeout, $connection];
+
+            register_shutdown_function(static function () use ($worker): void {
+                $info = self::$pendingTimeoutShutdown;
+                if ($info === null) {
+                    return;
+                }
+                [$timeoutJob, $timeoutSeconds, $timeoutConnection] = $info;
+
+                if ($timeoutJob === null || $timeoutJob->hasFailed() || $timeoutJob->isDeleted()) {
+                    return;
+                }
+
                 try {
                     $worker->failJob(
-                        (string) $job->getConnection(),
-                        $job,
+                        $timeoutConnection ?: (string) $timeoutJob->getConnection(),
+                        $timeoutJob,
                         new MaxAttemptsExceededException(
                             sprintf(
                                 'Job "%s" exceeded its timeout of %d seconds.',
-                                $job->getName(),
-                                $timeout
+                                $timeoutJob->getName(),
+                                $timeoutSeconds
                             )
                         )
                     );
-                } catch (Throwable $e) {
-                    // ignore — we are inside a signal handler.
+                } catch (\Throwable $e) {
+                    // shutdown 阶段不抛出异常。
                 }
-            }
+            });
 
-            $worker->kill(1);
+            $worker->softStop(1);
         });
 
         pcntl_alarm(max($this->timeoutForJob($job, $timeout), 0));
     }
 
     public function stop(int $status = 0): void
+    {
+        $this->event->trigger(new WorkerStopping($status));
+
+        exit($status);
+    }
+
+    /**
+     * 不使用 SIGKILL 的退出：触发 WorkerStopping 事件后调用 exit，
+     * 让 shutdown function 与事件监听器有机会正常执行。
+     */
+    public function softStop(int $status = 0): void
     {
         $this->event->trigger(new WorkerStopping($status));
 
