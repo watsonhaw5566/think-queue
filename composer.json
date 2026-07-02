@@ -33,9 +33,10 @@
     "ext-redis": "*"
   },
   "require-dev": {
-    "topthink/framework": "^8.0",
-    "phpunit/phpunit": "^10.0",
     "mockery/mockery": "^1.2",
+    "phpstan/phpstan": "^2.2",
+    "phpunit/phpunit": "^12.0",
+    "topthink/framework": "^8.0",
     "watsonhaw/think-migration": "^4.0"
   },
   "extra": {
@@ -52,6 +53,7 @@
     "sort-packages": true
   },
   "scripts": {
-    "test": "phpunit"
+    "test": "phpunit --colors",
+    "analyze": "phpstan --no-progress --memory-limit=1G"
   }
 }
