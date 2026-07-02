@@ -282,25 +282,6 @@ $this->app->event->listen(JobFailed::class, function (JobFailed $event): void {
 });
 ```
 
-## IDE 支持
-
-本项目在根目录提供 `.phpstorm.meta.php`，为 PhpStorm / JetBrains IDE 提供以下增强：
-
-- `\think\facade\Queue::push() / later() / connection() / ...` 静态方法完整签名提示
-- `Queue::connection('redis')` → 动态推断出对应的连接器类（`Redis` / `Database` / `Sync`）
-- `$app->make('queue')` / `$app->make('queue.failer')` / `ContainerInterface::get(...)` 返回类型推断
-- 连接名 / 队列名参数的候选值补全（从 `queue.connections.*.type` 与 `queue.connections.*.queue` 读取）
-- `queue:work`、`queue:listen` 命令行类构造时的依赖注入提示
-
-此外，核心代码在 PHP 8.0+ 层面也做了全面的类型声明：
-
-- `Queueable` trait：`onConnection() / onQueue() / delay()` 均返回 `: static`，支持链式调用与 IDE 跟踪
-- `InteractsWithTime`：所有时间处理方法均声明参数类型（`DateTimeInterface|int`）与 `: int` 返回类型
-- `ShouldQueue` 接口：附带完整使用示例的文档注释
-- `FailedJob` 抽象类：所有方法均声明参数与返回类型
-- 事件类：全面使用 PHP 8.1 构造函数属性提升（`public readonly`），直接通过 `$event->connection` 访问，无需 getter 方法
-- 所有 `queue:xxx` 命令类：方法均声明 `: void` 返回类型，参数读取均做显式类型转换（`(int)` / `(string)`）
-
 ## 版本与要求
 
 | 项 | 版本 |
