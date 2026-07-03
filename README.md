@@ -20,10 +20,10 @@ composer require watsonhaw/think-queue
 
 ### 可选依赖
 
-| 驱动 | 依赖               |
-|------|------------------|
-| `redis` | PHP 扩展 `redis`   |
-| `cmq` | 无需依赖（原生 curl 实现） |
+| 驱动 | 依赖              |
+|------|-----------------|
+| `redis` | PHP 扩展 `redis`  |
+| `cmq` | 无依赖（原生 curl 实现） |
 
 ## 配置
 
