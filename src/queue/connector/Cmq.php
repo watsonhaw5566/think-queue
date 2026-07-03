@@ -13,10 +13,6 @@ namespace think\queue\connector;
 
 use DateTimeInterface;
 use InvalidArgumentException;
-use TencentCloud\Common\CommonClient;
-use TencentCloud\Common\Credential;
-use TencentCloud\Common\Profile\ClientProfile;
-use TencentCloud\Common\Profile\HttpProfile;
 use think\helper\Str;
 use think\queue\Connector;
 use think\queue\InteractsWithTime;
@@ -24,19 +20,20 @@ use think\queue\job\Cmq as CmqJob;
 use Throwable;
 
 /**
- * 腾讯云 CMQ 消息队列驱动（混合调用模式）。
+ * 腾讯云 CMQ 消息队列驱动（纯原生 curl 实现）。
  *
- *   - size()                     -> tencentcloud/common (CommonClient::callJson)
- *                                   通过 DescribeCmqQueueDetail 查询队列中可见消息数。
+ *   - size()                     -> 腾讯云 API v3（TC3-HMAC-SHA256 签名）
+ *                                   通过 `tdmq.tencentcloudapi.com` 的
+ *                                   `DescribeCmqQueueDetail` 查询队列中可见消息数。
  *
  *   - push / pop / delete / release -> CMQ 原生 HTTP 接口（`curl` + HMAC-SHA1 签名）
  *                                   使用 SendMessage / ReceiveMessage / DeleteMessage。
  *                                   这组接口由控制台分配的 `endpoint` 入口提供，
  *                                   签名方式与云 API 不同（使用纯 HTTP form 请求）。
  *
- * 因此构造时需要同时传入：
- *   - CommonClient            -> 供 size() 使用（依赖 region 与 tdmq.tencentcloudapi.com）
- *   - secretId / secretKey    -> 用于 CMQ 原生接口签名
+ * 构造时需要同时传入：
+ *   - secretId / secretKey    -> 用于两组接口签名
+ *   - region                  -> 用于云 API v3 请求
  *   - endpoint                -> CMQ 原生接口入口地址（如 https://cmq-gz.publicXXX.tencenttdmq.com）
  *
  * release 实现：先 DeleteMessage 删除原消息，再 SendMessage 重新投递一条
@@ -49,16 +46,17 @@ class Cmq extends Connector
     use InteractsWithTime;
 
     /**
-     * 保留 CommonClient：size() 通过 DescribeCmqQueueDetail 查询队列详情。
-     */
-    protected CommonClient $client;
-
-    /**
-     * CMQ 原生接口签名所需。
+     * 签名所需。
      */
     protected string $secretId;
 
     protected string $secretKey;
+
+    /**
+     * 用于云 API v3 请求（如 DescribeCmqQueueDetail）。
+     * 例如：`ap-guangzhou`、`ap-shanghai`。
+     */
+    protected string $region;
 
     /**
      * CMQ 原生接口入口地址（从控制台复制）。
@@ -77,20 +75,20 @@ class Cmq extends Connector
     protected int $pollingWaitSeconds;
 
     /**
-     * 构造函数：允许直接注入 CommonClient，便于单元测试。
+     * 构造函数：便于单元测试注入。
      */
     public function __construct(
-        CommonClient $client,
-        string       $secretId,
-        string       $secretKey,
-        string       $endpoint,
-        string       $defaultQueue = 'default',
-        int          $pollingWaitSeconds = 0,
+        string $secretId,
+        string $secretKey,
+        string $region,
+        string $endpoint,
+        string $defaultQueue = 'default',
+        int    $pollingWaitSeconds = 0,
     )
     {
-        $this->client = $client;
         $this->secretId = $secretId;
         $this->secretKey = $secretKey;
+        $this->region = $region;
         $this->endpoint = rtrim($endpoint, '/');
         $this->defaultQueue = $defaultQueue;
         $this->pollingWaitSeconds = $pollingWaitSeconds;
@@ -99,19 +97,12 @@ class Cmq extends Connector
     /**
      * 从配置数组创建连接器实例。
      *
-     * 必需配置：secret_id、secret_key、region（供 DescribeCmqQueueDetail 使用）
-     * 以及 endpoint（供 CMQ 原生接口使用）。
+     * 必需配置：secret_id、secret_key、region、endpoint。
      *
      * @param array<string, mixed> $config
      */
     public static function __make(array $config): self
     {
-        if (!class_exists(CommonClient::class)) {
-            throw new InvalidArgumentException(
-                '请先安装腾讯云 SDK 依赖：composer require tencentcloud/common'
-            );
-        }
-
         $secretId = (string)($config['secret_id'] ?? '');
         $secretKey = (string)($config['secret_key'] ?? '');
         $region = (string)($config['region'] ?? '');
@@ -123,18 +114,10 @@ class Cmq extends Connector
             );
         }
 
-        $credential = new Credential($secretId, $secretKey);
-        $profile = new ClientProfile();
-        $httpProfile = new HttpProfile();
-        $httpProfile->setEndpoint('tdmq.tencentcloudapi.com');
-        $profile->setHttpProfile($httpProfile);
-
-        $client = new CommonClient('tdmq', '2020-02-17', $credential, $region, $profile);
-
         return new self(
-            $client,
             $secretId,
             $secretKey,
+            $region,
             $endpoint,
             (string)($config['queue'] ?? 'default'),
             (int)($config['polling_wait_seconds'] ?? 0),
@@ -151,18 +134,21 @@ class Cmq extends Connector
 
     /**
      * 查询队列中可见消息数，用于 size() 估算。
+     *
+     * 通过腾讯云 API v3（TC3-HMAC-SHA256 签名）调用
+     * `tdmq.tencentcloudapi.com` 的 `DescribeCmqQueueDetail`。
      */
     public function size(?string $queue = null): int
     {
         $queueName = $this->getQueueName($queue);
 
-        $params = [
+        $payload = [
             'QueueName' => $queueName,
         ];
 
         try {
-            $resp = $this->client->callJson('DescribeCmqQueueDetail', $params);
-        } catch (\Throwable $e) {
+            $resp = $this->callTencentCloudApi('tdmq', '2020-02-17', 'DescribeCmqQueueDetail', $payload);
+        } catch (Throwable $e) {
             if (self::isRecoverableCmqError($e)) {
                 return 0;
             }
@@ -393,6 +379,141 @@ class Cmq extends Connector
         } finally {
             curl_close($ch);
         }
+    }
+
+    /**
+     * 调用腾讯云 API v3（TC3-HMAC-SHA256 签名）。
+     *
+     * @param string $service 服务名，如 `tdmq`
+     * @param string $version API 版本，如 `2020-02-17`
+     * @param string $action 接口名，如 `DescribeCmqQueueDetail`
+     * @param array<string, mixed> $payload 请求体参数（JSON 格式）
+     * @return array<string, mixed> 响应数据
+     */
+    private function callTencentCloudApi(
+        string $service,
+        string $version,
+        string $action,
+        array  $payload,
+    ): array
+    {
+        $host = $service . '.tencentcloudapi.com';
+        $url = 'https://' . $host . '/';
+        $timestamp = time();
+        $body = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+        $signature = $this->signTencentCloudApi($service, $host, $action, $version, $body, $timestamp);
+
+        $headers = [
+            'Authorization: ' . $signature,
+            'Content-Type: application/json; charset=utf-8',
+            'Host: ' . $host,
+            'X-TC-Action: ' . $action,
+            'X-TC-Timestamp: ' . $timestamp,
+            'X-TC-Version: ' . $version,
+            'X-TC-Region: ' . $this->region,
+        ];
+
+        $resp = $this->doHttpPostWithHeaders($url, $body, $headers);
+        $data = json_decode($resp, true);
+
+        if (!is_array($data)) {
+            throw new \RuntimeException('云 API 返回数据格式异常: ' . substr($resp, 0, 200), 500);
+        }
+
+        if (isset($data['Response']['Error'])) {
+            throw new \RuntimeException(
+                sprintf(
+                    '[%s] %s (%s)',
+                    $action,
+                    $data['Response']['Error']['Message'] ?? '未知错误',
+                    $data['Response']['Error']['Code'] ?? 'UNKNOWN',
+                ),
+                500,
+            );
+        }
+
+        return $data['Response'] ?? $data;
+    }
+
+    /**
+     * 执行带自定义请求头的 HTTP POST 请求（JSON body）。
+     *
+     * 独立方法便于单元测试 mock。
+     *
+     * @param string $url 完整 URL
+     * @param string $body JSON 请求体
+     * @param array<string> $headers 请求头数组（每项为 `Name: Value`）
+     */
+    protected function doHttpPostWithHeaders(string $url, string $body, array $headers): string
+    {
+        $ch = curl_init($url);
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $body,
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 10,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+            ]);
+
+            $result = curl_exec($ch);
+
+            if ($result === false) {
+                $error = curl_error($ch);
+                throw new \RuntimeException('云 API HTTP 请求失败: ' . $error, 500);
+            }
+
+            return (string)$result;
+        } finally {
+            curl_close($ch);
+        }
+    }
+
+    /**
+     * 计算腾讯云 API v3 的 TC3-HMAC-SHA256 签名。
+     *
+     * 参考：https://cloud.tencent.com/document/api/1179/55910
+     *
+     * 签名步骤：
+     *   1. 拼接规范请求串
+     *   2. 拼接待签名字符串
+     *   3. 派生签名密钥并计算签名
+     */
+    private function signTencentCloudApi(
+        string $service,
+        string $host,
+        string $action,
+        string $version,
+        string $body,
+        int    $timestamp,
+    ): string
+    {
+        $date = gmdate('Y-m-d', $timestamp);
+        $algorithm = 'TC3-HMAC-SHA256';
+
+        $httpRequestMethod = 'POST';
+        $canonicalUri = '/';
+        $canonicalQueryString = '';
+        $contentType = 'application/json; charset=utf-8';
+        $canonicalHeaders = "content-type:{$contentType}\nhost:{$host}\n";
+        $signedHeaders = 'content-type;host';
+        $hashedRequestPayload = hash('sha256', $body);
+
+        $canonicalRequest = "{$httpRequestMethod}\n{$canonicalUri}\n{$canonicalQueryString}\n{$canonicalHeaders}\n{$signedHeaders}\n{$hashedRequestPayload}";
+
+        $credentialScope = "{$date}/{$service}/tc3_request";
+        $hashedCanonicalRequest = hash('sha256', $canonicalRequest);
+        $stringToSign = "{$algorithm}\n{$timestamp}\n{$credentialScope}\n{$hashedCanonicalRequest}";
+
+        $secretDate = hash_hmac('sha256', $date, 'TC3' . $this->secretKey, true);
+        $secretService = hash_hmac('sha256', $service, $secretDate, true);
+        $secretSigning = hash_hmac('sha256', 'tc3_request', $secretService, true);
+        $signature = hash_hmac('sha256', $stringToSign, $secretSigning, false);
+
+        return "{$algorithm} Credential={$this->secretId}/{$credentialScope}, SignedHeaders={$signedHeaders}, Signature={$signature}";
     }
 
     /**

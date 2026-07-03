@@ -3,25 +3,13 @@
 namespace think\test\queue;
 
 use Mockery as m;
-use Mockery\MockInterface;
-use TencentCloud\Common\CommonClient;
 use think\queue\connector\Cmq as CmqQueue;
 use think\queue\job\Cmq as CmqJob;
 
 class CmqConnectorTest extends TestCase
 {
-    /** @var CommonClient|MockInterface */
-    protected $client;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->client = m::mock(CommonClient::class)->shouldIgnoreMissing();
-    }
-
     /**
-     * 创建一个 Cmq 连接器：CommonClient 为 shouldIgnoreMissing mock，
-     * 同时部分 mock doHttpPost 方法，使它返回预设 JSON 而不发真实 HTTP 请求。
+     * 创建一个 Cmq 连接器：部分 mock doHttpPost 方法，使它返回预设 JSON 而不发真实 HTTP 请求。
      *
      * @return CmqQueue&m\MockInterface
      */
@@ -29,7 +17,23 @@ class CmqConnectorTest extends TestCase
     {
         $connector = m::mock(
             CmqQueue::class . '[doHttpPost]',
-            [$this->client, 'AK-test', 'test-secret-key', 'https://cmq-gz.example.com', 'default', 0]
+            ['AK-test', 'test-secret-key', 'ap-guangzhou', 'https://cmq-gz.example.com', 'default', 0]
+        );
+        $connector->shouldAllowMockingProtectedMethods();
+
+        return $connector;
+    }
+
+    /**
+     * 创建一个 Cmq 连接器，同时 mock doHttpPost 与 doHttpPostWithHeaders（用于 size()）。
+     *
+     * @return CmqQueue&m\MockInterface
+     */
+    private function makeConnectorWithAllHttpMock()
+    {
+        $connector = m::mock(
+            CmqQueue::class . '[doHttpPost,doHttpPostWithHeaders]',
+            ['AK-test', 'test-secret-key', 'ap-guangzhou', 'https://cmq-gz.example.com', 'default', 0]
         );
         $connector->shouldAllowMockingProtectedMethods();
 
@@ -206,22 +210,19 @@ class CmqConnectorTest extends TestCase
 
     public function testSizeReadsActiveMsgNum()
     {
-        $this->client->shouldReceive('callJson')->once()
+        $connector = $this->makeConnectorWithAllHttpMock();
+        $connector->shouldReceive('doHttpPostWithHeaders')->once()
             ->with(
-                'DescribeCmqQueueDetail',
-                m::on(function (array $params): bool {
-                    $this->assertSame('default', $params['QueueName']);
+                m::type('string'),
+                m::on(function (string $body): bool {
+                    $data = json_decode($body, true);
+                    $this->assertSame('default', $data['QueueName'] ?? null);
                     return true;
-                })
+                }),
+                m::type('array'),
             )
-            ->andReturn(['ActiveMsgNum' => 42]);
+            ->andReturn(json_encode(['Response' => ['ActiveMsgNum' => 42]]));
 
-        $connector = new CmqQueue(
-            $this->client,
-            'AK-test',
-            'test-secret-key',
-            'https://cmq-gz.example.com',
-        );
         $connector->setApp($this->app);
 
         $this->assertSame(42, $connector->size());

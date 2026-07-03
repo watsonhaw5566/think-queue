@@ -20,10 +20,10 @@ composer require watsonhaw/think-queue
 
 ### 可选依赖
 
-| 驱动 | 依赖 |
-|------|------|
-| `redis` | PHP 扩展 `redis` |
-| `cmq` | Composer 包 `tencentcloud/common`（腾讯云 SDK 核心包） |
+| 驱动 | 依赖               |
+|------|------------------|
+| `redis` | PHP 扩展 `redis`   |
+| `cmq` | 无需依赖（原生 curl 实现） |
 
 ## 配置
 
@@ -346,4 +346,4 @@ $this->app->event->listen(JobFailed::class, function (JobFailed $event): void {
 |----|------|
 | ThinkPHP | `^8.0` |
 | PHP | `>= 8.0` |
-| 可选扩展 | `redis`（使用 redis 驱动时）、`pcntl`（信号处理，可选）、`tencentcloud/common`（使用 cmq 驱动时） |
+| 可选扩展 | `redis`（使用 redis 驱动时）、`pcntl`（信号处理，可选） |
