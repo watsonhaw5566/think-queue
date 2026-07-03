@@ -13,7 +13,6 @@ namespace think\queue\connector;
 
 use DateTimeInterface;
 use InvalidArgumentException;
-use Random\RandomException;
 use TencentCloud\Common\CommonClient;
 use TencentCloud\Common\Credential;
 use TencentCloud\Common\Profile\ClientProfile;
@@ -321,7 +320,7 @@ class Cmq extends Connector
      * @param string $action 接口名，如 SendMessage / ReceiveMessage / DeleteMessage
      * @param array<string, mixed> $params 业务参数（不含签名相关）
      * @return array<string, mixed>       接口返回的 JSON 解析结果
-     * @throws \RuntimeException|RandomException          当 HTTP 失败或接口返回 code != 0
+     * @throws \RuntimeException          当 HTTP 失败或接口返回 code != 0
      */
     private function callCmqApi(string $action, array $params): array
     {
