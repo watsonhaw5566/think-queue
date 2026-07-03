@@ -3,6 +3,8 @@
 namespace think\facade;
 
 use think\Facade;
+use think\queue\Connector;
+use think\queue\Job;
 
 /**
  * Queue 门面类。
@@ -22,10 +24,10 @@ use think\Facade;
  * ```
  *
  * @mixin \think\Queue
- * @mixin \think\queue\Connector
+ * @mixin Connector
  *
- * @method static \think\queue\Connector connection(?string $name = null)
- * @method static \think\queue\Connector driver(?string $name = null)
+ * @method static Connector connection(?string $name = null)
+ * @method static Connector driver(?string $name = null)
  * @method static string getDefaultDriver()
  * @method static int size(?string $queue = null)
  * @method static mixed push(object|string $job, mixed $data = '', ?string $queue = null)
@@ -34,7 +36,7 @@ use think\Facade;
  * @method static mixed later(\DateTimeInterface|int $delay, object|string $job, mixed $data = '', ?string $queue = null)
  * @method static mixed laterOn(string $queue, \DateTimeInterface|int $delay, object|string $job, mixed $data = '')
  * @method static void bulk(iterable $jobs, mixed $data = '', ?string $queue = null)
- * @method static \think\queue\Job|null pop(?string $queue = null)
+ * @method static Job|null pop(?string $queue = null)
  */
 class Queue extends Facade
 {
