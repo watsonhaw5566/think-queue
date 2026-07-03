@@ -34,10 +34,10 @@ return [
         'cmq'      => [
             'type'                 => 'cmq',
             'queue'                => 'default',
-            'queue_prefix'         => '',
             'secret_id'            => '',
             'secret_key'           => '',
             'region'               => 'ap-guangzhou',
+            'endpoint'             => '',
             'polling_wait_seconds' => 0,
         ],
     ],

@@ -58,10 +58,10 @@ return [
         'cmq' => [
             'type'                 => 'cmq',
             'queue'                => 'default',
-            'queue_prefix'         => '',
             'secret_id'            => '',
             'secret_key'           => '',
-            'region'               => 'gz',
+            'region'               => 'ap-guangzhou',
+            'endpoint'             => '',
             'polling_wait_seconds' => 0,
         ],
     ],
@@ -79,10 +79,10 @@ return [
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
 | `queue` | `default` | 默认队列名 |
-| `queue_prefix` | `''` | 队列名前缀，用于区分多环境/多租户 |
 | `secret_id` | `''` | 腾讯云 API 密钥 SecretId |
 | `secret_key` | `''` | 腾讯云 API 密钥 SecretKey |
-| `region` | `gz` | 腾讯云地域（如 `gz` / `sh` / `ap-beijing` 等） |
+| `region` | `ap-guangzhou` | 腾讯云地域（如 `ap-guangzhou` / `ap-shanghai` / `ap-beijing` 等），用于查询队列详情（size） |
+| `endpoint` | `''` | CMQ 原生接口入口地址，从 TDMQ CMQ 版控制台复制（如 `https://cmq-gz.publicXXX.tencenttdmq.com`），用于消息投递/消费/删除 |
 | `polling_wait_seconds` | `0` | ReceiveMessage 长轮询等待时长（0 表示短轮询，最大 30 秒） |
 
 ## 创建任务类
@@ -299,7 +299,7 @@ Queue::connection('cmq')->push('app\job\SendEmail', ['to' => 'user@example.com']
 // 延迟 5 分钟投递（CMQ 原生支持）
 Queue::connection('cmq')->later(300, 'app\job\SendEmail', ['to' => 'user@example.com']);
 
-// 使用队列前缀：若配置 `queue_prefix => 'my-app- 则实际队列为 `my-app-high`
+// 推送到指定队列
 Queue::connection('cmq')->push('app\job\SendEmail', [], 'high');
 ```
 

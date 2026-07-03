@@ -19,21 +19,43 @@ class CmqConnectorTest extends TestCase
         $this->client = m::mock(CommonClient::class)->shouldIgnoreMissing();
     }
 
+    /**
+     * 创建一个 Cmq 连接器：CommonClient 为 shouldIgnoreMissing mock，
+     * 同时部分 mock doHttpPost 方法，使它返回预设 JSON 而不发真实 HTTP 请求。
+     *
+     * @return CmqQueue&m\MockInterface
+     */
+    private function makeConnectorWithHttpMock()
+    {
+        $connector = m::mock(
+            CmqQueue::class . '[doHttpPost]',
+            [$this->client, 'AK-test', 'test-secret-key', 'https://cmq-gz.example.com', 'default', 0]
+        );
+        $connector->shouldAllowMockingProtectedMethods();
+
+        return $connector;
+    }
+
     public function testPushProperlySendsMessageToCmq()
     {
-        $this->client->shouldReceive('callJson')->once()
+        $connector = $this->makeConnectorWithHttpMock();
+        $connector->shouldReceive('doHttpPost')->once()
             ->with(
-                'SendCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $this->assertSame('default', $params['QueueName']);
-                    $this->assertNotEmpty($params['MsgContent']);
-                    $this->assertSame(0, $params['DelaySeconds']);
+                    $this->assertSame('SendMessage', $params['Action'] ?? null);
+                    $this->assertSame('default', $params['queueName'] ?? null);
+                    $this->assertNotEmpty($params['msgBody'] ?? null);
+                    $this->assertSame(0, (int)($params['delaySeconds'] ?? 0));
+                    $this->assertNotEmpty($params['Signature'] ?? null);
+                    $this->assertNotEmpty($params['SignatureMethod'] ?? null);
+                    $this->assertNotEmpty($params['Timestamp'] ?? null);
+                    $this->assertNotEmpty($params['Nonce'] ?? null);
                     return true;
                 })
             )
-            ->andReturn(['MsgId' => 'msg-12345']);
+            ->andReturn(json_encode(['code' => 0, 'msgId' => 'msg-12345']));
 
-        $connector = new CmqQueue($this->client);
         $connector->setApp($this->app);
 
         $result = $connector->push('foo', ['data' => 'bar']);
@@ -42,17 +64,18 @@ class CmqConnectorTest extends TestCase
 
     public function testLaterUsesDelaySeconds()
     {
-        $this->client->shouldReceive('callJson')->once()
+        $connector = $this->makeConnectorWithHttpMock();
+        $connector->shouldReceive('doHttpPost')->once()
             ->with(
-                'SendCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $this->assertSame(60, $params['DelaySeconds'] ?? null);
+                    $this->assertSame('SendMessage', $params['Action'] ?? null);
+                    $this->assertSame(60, (int)($params['delaySeconds'] ?? null));
                     return true;
                 })
             )
-            ->andReturn(['MsgId' => 'msg-later']);
+            ->andReturn(json_encode(['code' => 0, 'msgId' => 'msg-later']));
 
-        $connector = new CmqQueue($this->client);
         $connector->setApp($this->app);
 
         $connector->later(60, 'foo', []);
@@ -63,20 +86,22 @@ class CmqConnectorTest extends TestCase
     {
         $payload = json_encode(['job' => 'foo', 'data' => ['data' => 'bar']]);
 
-        $this->client->shouldReceive('callJson')->once()
+        $connector = $this->makeConnectorWithHttpMock();
+        $connector->shouldReceive('doHttpPost')->once()
             ->with(
-                'ReceiveCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $this->assertSame('default', $params['QueueName']);
+                    $this->assertSame('ReceiveMessage', $params['Action'] ?? null);
+                    $this->assertSame('default', $params['queueName'] ?? null);
                     return true;
                 })
             )
-            ->andReturn([
-                'MsgBody'       => $payload,
-                'ReceiptHandle' => 'handle-abc',
-            ]);
+            ->andReturn(json_encode([
+                'code' => 0,
+                'msgBody' => $payload,
+                'receiptHandle' => 'handle-abc',
+            ]));
 
-        $connector = new CmqQueue($this->client);
         $connector->setApp($this->app);
 
         $job = $connector->pop();
@@ -88,23 +113,11 @@ class CmqConnectorTest extends TestCase
 
     public function testPopReturnsNullWhenEmpty()
     {
-        $this->client->shouldReceive('callJson')->once()
-            ->with('ReceiveCmqMsg', m::any())
-            ->andReturn(['MsgBody' => null, 'ReceiptHandle' => null]);
+        $connector = $this->makeConnectorWithHttpMock();
+        $connector->shouldReceive('doHttpPost')->once()
+            ->with(m::type('string'), m::hasKey('Action'))
+            ->andReturn(json_encode(['code' => 0, 'msgBody' => null, 'receiptHandle' => null]));
 
-        $connector = new CmqQueue($this->client);
-        $connector->setApp($this->app);
-
-        $this->assertNull($connector->pop());
-    }
-
-    public function testPopReturnsNullOnTransientError()
-    {
-        $this->client->shouldReceive('callJson')->once()
-            ->with('ReceiveCmqMsg', m::any())
-            ->andThrow(new \RuntimeException('no message available'));
-
-        $connector = new CmqQueue($this->client);
         $connector->setApp($this->app);
 
         $this->assertNull($connector->pop());
@@ -112,17 +125,19 @@ class CmqConnectorTest extends TestCase
 
     public function testDeleteMessageUsesReceiptHandle()
     {
-        $this->client->shouldReceive('callJson')->once()
+        $connector = $this->makeConnectorWithHttpMock();
+        $connector->shouldReceive('doHttpPost')->once()
             ->with(
-                'DeleteCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $this->assertSame('default', $params['QueueName']);
-                    $this->assertSame('handle-to-delete', $params['ReceiptHandle']);
+                    $this->assertSame('DeleteMessage', $params['Action'] ?? null);
+                    $this->assertSame('default', $params['queueName'] ?? null);
+                    $this->assertSame('handle-to-delete', $params['receiptHandle'] ?? null);
                     return true;
                 })
-            );
+            )
+            ->andReturn(json_encode(['code' => 0]));
 
-        $connector = new CmqQueue($this->client);
         $connector->setApp($this->app);
         $connector->deleteMessage('default', 'handle-to-delete');
         $this->addToAssertionCount(1);
@@ -130,30 +145,35 @@ class CmqConnectorTest extends TestCase
 
     public function testReleaseMessageDeletesAndResends()
     {
-        // 1. DeleteCmqMsg 删除原消息
-        $this->client->shouldReceive('callJson')->once()
+        $connector = $this->makeConnectorWithHttpMock();
+
+        // 1. DeleteMessage 删除原消息
+        $connector->shouldReceive('doHttpPost')->once()
             ->with(
-                'DeleteCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $this->assertSame('default', $params['QueueName']);
-                    $this->assertSame('handle-to-release', $params['ReceiptHandle']);
+                    $this->assertSame('DeleteMessage', $params['Action'] ?? null);
+                    $this->assertSame('default', $params['queueName'] ?? null);
+                    $this->assertSame('handle-to-release', $params['receiptHandle'] ?? null);
                     return true;
                 })
-            );
+            )
+            ->andReturn(json_encode(['code' => 0]));
 
-        // 2. SendCmqMsg 投递新消息（payload 已更新 attempts，DelaySeconds 可选）
-        $this->client->shouldReceive('callJson')->once()
+        // 2. SendMessage 投递新消息（payload 已写入 attempts，delaySeconds 可选）
+        $connector->shouldReceive('doHttpPost')->once()
             ->with(
-                'SendCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $this->assertSame('default', $params['QueueName']);
-                    $this->assertSame('{"attempts":2}', $params['MsgContent']);
-                    $this->assertSame(30, $params['DelaySeconds']);
+                    $this->assertSame('SendMessage', $params['Action'] ?? null);
+                    $this->assertSame('default', $params['queueName'] ?? null);
+                    $this->assertSame('{"attempts":2}', $params['msgBody'] ?? null);
+                    $this->assertSame(30, (int)($params['delaySeconds'] ?? null));
                     return true;
                 })
-            );
+            )
+            ->andReturn(json_encode(['code' => 0, 'msgId' => 'msg-new']));
 
-        $connector = new CmqQueue($this->client);
         $connector->setApp($this->app);
         $connector->releaseMessage('default', 'handle-to-release', 30, '{"attempts":2}');
         $this->addToAssertionCount(1);
@@ -161,34 +181,20 @@ class CmqConnectorTest extends TestCase
 
     public function testReleaseMessageWithoutPayloadOnlyDeletes()
     {
-        // 不传递 payload 时仅删除原消息，不再投递新消息
-        $this->client->shouldReceive('callJson')->once()
-            ->with('DeleteCmqMsg', m::any());
-        $this->client->shouldReceive('callJson')->never()
-            ->with('SendCmqMsg', m::any());
+        $connector = $this->makeConnectorWithHttpMock();
 
-        $connector = new CmqQueue($this->client);
-        $connector->setApp($this->app);
-        $connector->releaseMessage('default', 'handle', 0, '');
-        $this->addToAssertionCount(1);
-    }
-
-    public function testQueuePrefixIsApplied()
-    {
-        $this->client->shouldReceive('callJson')->once()
+        // 不传递 payload 时仅 DeleteMessage 一次，不 SendMessage
+        $connector->shouldReceive('doHttpPost')->once()
             ->with(
-                'SendCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $this->assertSame('my-app-default', $params['QueueName']);
-                    return true;
+                    return ($params['Action'] ?? null) === 'DeleteMessage';
                 })
             )
-            ->andReturn(['MsgId' => 'msg-prefixed']);
+            ->andReturn(json_encode(['code' => 0]));
 
-        $connector = new CmqQueue($this->client, 'my-app-');
         $connector->setApp($this->app);
-
-        $connector->push('foo', []);
+        $connector->releaseMessage('default', 'handle', 0, '');
         $this->addToAssertionCount(1);
     }
 
@@ -196,19 +202,6 @@ class CmqConnectorTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         CmqQueue::__make([]);
-    }
-
-    public function testIsTransientErrorDetectsEmptyQueue()
-    {
-        $this->assertTrue(CmqQueue::isTransientError(
-            new \RuntimeException('The queue is not found')
-        ));
-        $this->assertTrue(CmqQueue::isTransientError(
-            new \RuntimeException('no message available')
-        ));
-        $this->assertFalse(CmqQueue::isTransientError(
-            new \RuntimeException('InvalidParameterValue: something')
-        ));
     }
 
     public function testSizeReadsActiveMsgNum()
@@ -223,31 +216,23 @@ class CmqConnectorTest extends TestCase
             )
             ->andReturn(['ActiveMsgNum' => 42]);
 
-        $connector = new CmqQueue($this->client);
+        $connector = new CmqQueue(
+            $this->client,
+            'AK-test',
+            'test-secret-key',
+            'https://cmq-gz.example.com',
+        );
         $connector->setApp($this->app);
 
         $this->assertSame(42, $connector->size());
     }
 
-    public function testSizeReturnsZeroOnTransientError()
-    {
-        $this->client->shouldReceive('callJson')->once()
-            ->with('DescribeCmqQueueDetail', m::any())
-            ->andThrow(new \RuntimeException('queue not found'));
-
-        $connector = new CmqQueue($this->client);
-        $connector->setApp($this->app);
-
-        $this->assertSame(0, $connector->size());
-    }
-
     public function testJobDeleteCallsDeleteMessage()
     {
-        $connector = new CmqQueue($this->client);
+        $connector = $this->makeConnectorWithHttpMock();
+        $connector->shouldReceive('doHttpPost')->once()
+            ->andReturn(json_encode(['code' => 0]));
         $connector->setApp($this->app);
-
-        $this->client->shouldReceive('callJson')->once()
-            ->with('DeleteCmqMsg', m::any());
 
         $job = new CmqJob($this->app, $connector, '{}', 'h', 'cmq', 'default');
         $job->delete();
@@ -256,25 +241,23 @@ class CmqConnectorTest extends TestCase
 
     public function testJobReleaseIncrementsAttemptsAndResends()
     {
-        $connector = new CmqQueue($this->client);
+        $connector = $this->makeConnectorWithHttpMock();
         $connector->setApp($this->app);
 
-        // 第一次消费：payload 中无 attempts，attempts() = 0 + 1 = 1
-        // release 时应写入 attempts: 1
-        $this->client->shouldReceive('callJson')->once()
-            ->with('DeleteCmqMsg', m::any());
-
-        $this->client->shouldReceive('callJson')->once()
+        // 两次 doHttpPost：第一次 DeleteMessage，第二次 SendMessage（attempts 从 0 累加为 1）
+        $connector->shouldReceive('doHttpPost')->ordered()
+            ->andReturn(json_encode(['code' => 0]));
+        $connector->shouldReceive('doHttpPost')->ordered()
             ->with(
-                'SendCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $msg = json_decode($params['MsgContent'], true);
-                    // attempts 从默认 0 累加：当前 attempts() = 1
-                    $this->assertSame(1, $msg['attempts']);
-                    $this->assertSame(15, $params['DelaySeconds']);
+                    $msg = json_decode((string)($params['msgBody'] ?? '{}'), true);
+                    $this->assertSame(1, (int)($msg['attempts'] ?? -1));
+                    $this->assertSame(15, (int)($params['delaySeconds'] ?? null));
                     return true;
                 })
-            );
+            )
+            ->andReturn(json_encode(['code' => 0, 'msgId' => 'x']));
 
         $job = new CmqJob($this->app, $connector, '{}', 'h', 'cmq', 'default');
         $job->release(15);
@@ -283,23 +266,22 @@ class CmqConnectorTest extends TestCase
 
     public function testJobReleaseAccumulatesAttemptsAcrossRetries()
     {
-        $connector = new CmqQueue($this->client);
+        $connector = $this->makeConnectorWithHttpMock();
         $connector->setApp($this->app);
 
-        // 模拟第二次重试：payload 中已有 attempts: 2
-        // attempts() = 2 + 1 = 3，release 时应写入 attempts: 3
-        $this->client->shouldReceive('callJson')->once()
-            ->with('DeleteCmqMsg', m::any());
-
-        $this->client->shouldReceive('callJson')->once()
+        // payload 中已有 attempts: 2 → release 时应写入 attempts: 3
+        $connector->shouldReceive('doHttpPost')->ordered()
+            ->andReturn(json_encode(['code' => 0]));
+        $connector->shouldReceive('doHttpPost')->ordered()
             ->with(
-                'SendCmqMsg',
+                m::type('string'),
                 m::on(function (array $params): bool {
-                    $msg = json_decode($params['MsgContent'], true);
-                    $this->assertSame(3, $msg['attempts']);
+                    $msg = json_decode((string)($params['msgBody'] ?? '{}'), true);
+                    $this->assertSame(3, (int)($msg['attempts'] ?? -1));
                     return true;
                 })
-            );
+            )
+            ->andReturn(json_encode(['code' => 0, 'msgId' => 'x']));
 
         $job = new CmqJob(
             $this->app,

@@ -28,6 +28,7 @@
   "require": {
     "php": ">=8.0",
     "ext-json": "*",
+    "ext-curl": "*",
     "symfony/process": "^7.0",
     "nesbot/carbon": "^3.0"
   },
