@@ -31,6 +31,15 @@ return [
             'timeout'    => 0,
             'persistent' => false,
         ],
+        'cmq'      => [
+            'type'                 => 'cmq',
+            'queue'                => 'default',
+            'secret_id'            => '',
+            'secret_key'           => '',
+            'region'               => 'ap-guangzhou',
+            'endpoint'             => '',
+            'polling_wait_seconds' => 0,
+        ],
     ],
     'failed'      => [
         'type'  => 'none',

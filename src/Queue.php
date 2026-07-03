@@ -12,6 +12,7 @@
 namespace think;
 
 use think\queue\Connector;
+use think\queue\connector\Cmq;
 use think\queue\connector\Database;
 use think\queue\connector\Redis;
 
@@ -19,6 +20,7 @@ use think\queue\connector\Redis;
  * Class Queue
  * @package think\queue
  *
+ * @mixin Cmq
  * @mixin Database
  * @mixin Redis
  *
