@@ -59,7 +59,7 @@ class Sync extends Connector
 
     protected function resolveJob(string $payload, ?string $queue): Job
     {
-        return new SyncJob($this->app, $payload, $this->connection, $queue);
+        return new SyncJob($this->app, $payload, $this->connection, $queue ?? 'sync');
     }
 
     public function pushRaw(string $payload, ?string $queue = null, array $options = []): mixed
