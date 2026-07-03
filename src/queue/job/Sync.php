@@ -18,11 +18,11 @@ class Sync extends Job
 {
     protected string $job;
 
-    public function __construct(App $app, string $job, string $connection, string $queue)
+    public function __construct(App $app, string $job, string $connection, ?string $queue = null)
     {
         $this->app        = $app;
         $this->connection = $connection;
-        $this->queue      = $queue;
+        $this->queue      = $queue ?? 'sync';
         $this->job        = $job;
     }
 
