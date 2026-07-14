@@ -189,7 +189,7 @@ use think\facade\Queue;
 
 // 或直接使用门面：
 Queue::push(SendEmail::class);
-Queue::later(60, SendEmail::class, ['key' => 'value']);
+Queue::push(SendEmail::class, ['key' => 'value'])->delay(60);  // 延迟 60 秒
 ```
 
 ## 发布任务
@@ -200,24 +200,26 @@ Queue::later(60, SendEmail::class, ['key' => 'value']);
 use think\facade\Queue;
 
 // 立即发布（使用默认连接与队列）
-Queue::push('app\job\SendEmail', ['to' => 'user@example.com');
+Queue::push('app\job\SendEmail', ['to' => 'user@example.com']);
 
 // 指定队列
 Queue::push('app\job\SendEmail', ['to' => 'user@example.com'], 'high');
 
-// 延迟发布（$delay 秒后执行）
-Queue::later(300, 'app\job\SendEmail', ['to' => 'user@example.com']);
+// 延迟发布（链式调用 ->delay()，参数为秒数或 DateTimeInterface）
+Queue::push('app\job\SendEmail', ['to' => 'user@example.com'])->delay(300);
 
 // 多任务类时，使用 @method 语法
 Queue::push('app\job\Notification@sendSms', ['to' => '13800138000']);
 ```
 
-`push` 与 `later` 的返回值：
+> `push()` 返回 `PendingDispatch` 实例，真正投递发生在对象析构或调用 `->delay()` / `->dispatch()` 时。
 
-- `sync` 驱动：`null`（同步执行完成）
+驱动返回值（由 `pushRaw` / `dispatch()` 返回）：
+
+- `sync` 驱动：`0`（同步执行完成；若设置了 `delay` 会在当前进程 `sleep()` 模拟延迟）
 - `database` 驱动：任务 ID（`int`）
-- `redis` 驱动：`true`（成功时）
-- `cmq` 驱动：消息 `MsgId` 字符串
+- `redis` 驱动：消息 `id`（`string`）
+- `cmq` 驱动：消息 `MsgId`（`string`）
 
 ## 监听任务并执行
 
@@ -283,7 +285,7 @@ CMQ 驱动基于腾讯云 CMQ（TDMQ-CMQ），使用原生 `SendMessage` / `Rece
 
 ### 关键特点
 
-- **延迟投递**：`later()` 使用 CMQ 原生 `DelaySeconds` 参数，无需应用层维护 delayed/reserved 队列
+- **延迟投递**：`push(...)->delay($seconds)` 对应 CMQ 原生 `DelaySeconds` 参数，无需应用层维护 delayed/reserved 队列
 - **长轮询**：支持 `PollingWaitSeconds`（0-30 秒），减少空轮询开销
 - **消费确认**：任务执行成功后调用 `$job->delete()`，对应 CMQ `DeleteMessage`
 - **发布与重新入队**：`$job->release(int $delay)` 先删除原消息，再投递一条含最新 `attempts` 的新消息（可带 `DelaySeconds`），使 `maxTries` 与 failed 机制正常工作
@@ -297,7 +299,7 @@ use think\facade\Queue;
 Queue::connection('cmq')->push('app\job\SendEmail', ['to' => 'user@example.com']);
 
 // 延迟 5 分钟投递（CMQ 原生支持）
-Queue::connection('cmq')->later(300, 'app\job\SendEmail', ['to' => 'user@example.com']);
+Queue::connection('cmq')->push('app\job\SendEmail', ['to' => 'user@example.com'])->delay(300);
 
 // 推送到指定队列
 Queue::connection('cmq')->push('app\job\SendEmail', [], 'high');

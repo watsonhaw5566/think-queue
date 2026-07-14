@@ -54,7 +54,7 @@ class DatabaseConnectorTest extends TestCase
             $this->assertIsInt($array['available_time']);
         });
 
-        $this->connector->later(10, 'foo', ['data']);
+        $this->connector->push('foo', ['data'])->delay(10);
     }
 
     public function testFailureToCreatePayloadFromObject()

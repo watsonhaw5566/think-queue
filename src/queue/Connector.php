@@ -55,38 +55,39 @@ abstract class Connector
     abstract public function size(?string $queue = null): int;
 
     /**
+     * 创建一个待投递任务（用于链式调用）。
+     *
+     * ```php
+     * $connector->push($job);                       // 立即投递
+     * $connector->push($job, $data)->delay(30);     // 延迟 30 秒投递
+     * ```
+     *
      * @param object|string $job
      * @param mixed $data
      */
-    abstract public function push(object|string $job, mixed $data = '', ?string $queue = null): mixed;
+    public function push(object|string $job, mixed $data = '', ?string $queue = null): PendingDispatch
+    {
+        return new PendingDispatch($this, $job, $data, $queue);
+    }
 
     /**
      * @param object|string $job
      * @param mixed $data
      */
-    public function pushOn(string $queue, object|string $job, mixed $data = ''): mixed
+    public function pushOn(string $queue, object|string $job, mixed $data = ''): PendingDispatch
     {
         return $this->push($job, $data, $queue);
     }
 
+    /**
+     * 由 PendingDispatch 在实际投递时调用。
+     *
+     * $options 支持：
+     *   - delay: 延迟秒数或 DateTimeInterface 绝对时间；为 0/null 表示立即投递。
+     *
+     * @param array<string, mixed> $options
+     */
     abstract public function pushRaw(string $payload, ?string $queue = null, array $options = []): mixed;
-
-    /**
-     * @param DateTimeInterface|int $delay
-     * @param object|string $job
-     * @param mixed $data
-     */
-    abstract public function later(DateTimeInterface|int $delay, object|string $job, mixed $data = '', ?string $queue = null): mixed;
-
-    /**
-     * @param DateTimeInterface|int $delay
-     * @param object|string $job
-     * @param mixed $data
-     */
-    public function laterOn(string $queue, DateTimeInterface|int $delay, object|string $job, mixed $data = ''): mixed
-    {
-        return $this->later($delay, $job, $data, $queue);
-    }
 
     /**
      * @param iterable<int, object|string> $jobs
@@ -104,11 +105,13 @@ abstract class Connector
     /**
      * Create a payload string from the given job and data.
      *
+     * 由 PendingDispatch::dispatch() 调用，因此设置为 public。
+     *
      * @param object|string $job
      * @param mixed $data
      * @throws InvalidArgumentException When the payload cannot be JSON-encoded.
      */
-    protected function createPayload(object|string $job, mixed $data = ''): string
+    public function createPayload(object|string $job, mixed $data = ''): string
     {
         $payload = $this->createPayloadArray($job, $data);
 

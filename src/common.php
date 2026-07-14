@@ -22,7 +22,7 @@ if (!function_exists('queue')) {
     function queue(object|string $job, mixed $data = '', int $delay = 0, ?string $queue = null): void
     {
         if ($delay > 0) {
-            Queue::later($delay, $job, $data, $queue);
+            Queue::push($job, $data, $queue)->delay($delay);
         } else {
             Queue::push($job, $data, $queue);
         }
