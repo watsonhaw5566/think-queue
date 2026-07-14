@@ -67,19 +67,10 @@ class Database extends Connector
             ->count();
     }
 
-    public function push(object|string $job, mixed $data = '', ?string $queue = null): mixed
-    {
-        return $this->pushToDatabase($queue, $this->createPayload($job, $data));
-    }
-
     public function pushRaw(string $payload, ?string $queue = null, array $options = []): mixed
     {
-        return $this->pushToDatabase($queue, $payload);
-    }
-
-    public function later(\DateTimeInterface|int $delay, object|string $job, mixed $data = '', ?string $queue = null): mixed
-    {
-        return $this->pushToDatabase($queue, $this->createPayload($job, $data), $delay);
+        $delay = $options['delay'] ?? 0;
+        return $this->pushToDatabase($queue, $payload, $delay);
     }
 
     /**

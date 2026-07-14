@@ -27,9 +27,25 @@ class Sync extends Connector
         return 0;
     }
 
-    public function push(object|string $job, mixed $data = '', ?string $queue = null): int
+    public function pushRaw(string $payload, ?string $queue = null, array $options = []): int
     {
-        $payload  = $this->createPayload($job, $data);
+        $delay    = $options['delay'] ?? null;
+        $sleepSec = 0;
+
+        if ($delay !== null && $delay !== 0) {
+            // Sync 连接器没有持久化队列；在当前进程内 sleep() 模拟延迟，
+            // 仅用于开发/演示。生产环境请使用 Redis/Database 连接器。
+            if ($delay instanceof \DateTimeInterface) {
+                $sleepSec = max(0, $delay->getTimestamp() - time());
+            } else {
+                $sleepSec = max(0, (int) $delay);
+            }
+        }
+
+        if ($sleepSec > 0) {
+            sleep($sleepSec);
+        }
+
         $queueJob = $this->resolveJob($payload, $queue);
 
         try {
@@ -60,37 +76,5 @@ class Sync extends Connector
     protected function resolveJob(string $payload, ?string $queue): Job
     {
         return new SyncJob($this->app, $payload, $this->connection, $queue ?? 'sync');
-    }
-
-    public function pushRaw(string $payload, ?string $queue = null, array $options = []): mixed
-    {
-        // Sync connector has no queue; this method is required by the contract
-        // but pushing raw payloads in a synchronous context is a no-op.
-        return null;
-    }
-
-    public function later(\DateTimeInterface|int $delay, object|string $job, mixed $data = '', ?string $queue = null): int
-    {
-        // Sync connector executes jobs immediately within the current process;
-        // there is no persistent queue or background worker to honor a delay.
-        // Therefore the $delay parameter cannot be meaningfully applied here.
-        // Switch to the Redis or Database connector in production when you
-        // genuinely need deferred execution.
-        $delayDesc = $delay instanceof \DateTimeInterface
-            ? $delay->format('Y-m-d H:i:s')
-            : $delay . 's';
-
-        $jobName = is_object($job) ? get_class($job) : (string) $job;
-
-        @trigger_error(
-            sprintf(
-                '[queue] sync connector ignores delay (%s) for job %s; executing immediately. '
-                . 'Use the Redis or Database connector for genuine deferred execution.',
-                $delayDesc,
-                $jobName
-            )
-        );
-
-        return $this->push($job, $data, $queue);
     }
 }

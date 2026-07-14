@@ -62,8 +62,10 @@ class CmqConnectorTest extends TestCase
 
         $connector->setApp($this->app);
 
+        // push() 返回 PendingDispatch，真实投递在析构或调用 ->delay()/->dispatch() 时发生
         $result = $connector->push('foo', ['data' => 'bar']);
-        $this->assertSame('msg-12345', $result);
+        $this->assertInstanceOf(\think\queue\PendingDispatch::class, $result);
+        $this->assertSame('msg-12345', $result->dispatch());
     }
 
     public function testLaterUsesDelaySeconds()
@@ -82,7 +84,7 @@ class CmqConnectorTest extends TestCase
 
         $connector->setApp($this->app);
 
-        $connector->later(60, 'foo', []);
+        $connector->push('foo', [])->delay(60);
         $this->addToAssertionCount(1);
     }
 

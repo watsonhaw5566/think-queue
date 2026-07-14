@@ -170,31 +170,27 @@ class Cmq extends Connector
         return (int)$activeMsgNum;
     }
 
-    public function push(object|string $job, mixed $data = '', ?string $queue = null): mixed
-    {
-        return $this->pushRaw($this->createPayload($job, $data), $queue);
-    }
-
     public function pushRaw(string $payload, ?string $queue = null, array $options = []): mixed
     {
         $queueName = $this->getQueueName($queue);
 
+        $delay = $options['delay'] ?? 0;
+
+        if ($delay instanceof DateTimeInterface) {
+            $delaySeconds = max(0, $delay->getTimestamp() - time());
+        } else {
+            $delaySeconds = max(0, (int) $delay);
+        }
+
         $params = [
-            'queueName' => $queueName,
-            'msgBody' => $payload,
-            'delaySeconds' => max(0, (int)($options['delaySeconds'] ?? 0)),
+            'queueName'    => $queueName,
+            'msgBody'      => $payload,
+            'delaySeconds' => $delaySeconds,
         ];
 
         $resp = $this->callCmqApi('SendMessage', $params);
 
         return $resp['msgId'] ?? null;
-    }
-
-    public function later(DateTimeInterface|int $delay, object|string $job, mixed $data = '', ?string $queue = null): mixed
-    {
-        return $this->pushRaw($this->createPayload($job, $data), $queue, [
-            'delaySeconds' => $delay,
-        ]);
     }
 
     /**

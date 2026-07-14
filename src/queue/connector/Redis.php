@@ -179,38 +179,26 @@ class Redis extends Connector
         });
     }
 
-    public function push(object|string $job, mixed $data = '', ?string $queue = null): mixed
-    {
-        return $this->pushRaw($this->createPayload($job, $data), $queue);
-    }
-
     public function pushRaw(string $payload, ?string $queue = null, array $options = []): mixed
     {
+        $delay = $options['delay'] ?? null;
+
+        if ($delay !== null && $delay !== 0) {
+            return $this->withRedisRetry(function () use ($queue, $delay, $payload): ?string {
+                if ($this->redis->zadd(
+                    $this->getQueue($queue) . ':delayed',
+                    $this->availableAt($delay),
+                    $payload
+                )) {
+                    $decoded = json_decode($payload, true);
+                    return is_array($decoded) ? ($decoded['id'] ?? null) : null;
+                }
+                return null;
+            });
+        }
+
         return $this->withRedisRetry(function () use ($queue, $payload): ?string {
             if ($this->redis->rPush($this->getQueue($queue), $payload)) {
-                $decoded = json_decode($payload, true);
-                return is_array($decoded) ? ($decoded['id'] ?? null) : null;
-            }
-            return null;
-        });
-    }
-
-    public function later(\DateTimeInterface|int $delay, object|string $job, mixed $data = '', ?string $queue = null): mixed
-    {
-        return $this->laterRaw($delay, $this->createPayload($job, $data), $queue);
-    }
-
-    /**
-     * @param \DateTimeInterface|int $delay
-     */
-    protected function laterRaw(\DateTimeInterface|int $delay, string $payload, ?string $queue = null): mixed
-    {
-        return $this->withRedisRetry(function () use ($queue, $delay, $payload): ?string {
-            if ($this->redis->zadd(
-                $this->getQueue($queue) . ':delayed',
-                $this->availableAt($delay),
-                $payload
-            )) {
                 $decoded = json_decode($payload, true);
                 return is_array($decoded) ? ($decoded['id'] ?? null) : null;
             }

@@ -40,18 +40,22 @@ class SyncConnectorTest extends TestCase
         $this->assertNull($this->connector->pop());
     }
 
-    public function testPushRawReturnsNull()
+    public function testPushRawExecutesSynchronouslyAndReturnsZero()
     {
-        $this->assertNull($this->connector->pushRaw(json_encode(['job' => 'foo', 'data' => []])));
+        $this->app->shouldReceive('make')->with(m::type('string'), m::any(), true)
+            ->andReturn(new SyncFakeJob());
+
+        $result = $this->connector->pushRaw(json_encode(['job' => 'FakeJob', 'data' => []]));
+        $this->assertSame(0, $result);
     }
 
-    public function testLaterDelegatesToPush()
+    public function testDelayOptionTriggersDeferredPush()
     {
-        $connector = m::mock(Sync::class)->makePartial();
-        $connector->setApp($this->app)->setConnection('sync');
-        $connector->shouldReceive('push')->once()->with('foo', ['data'], 'default')->andReturn(0);
+        $this->app->shouldReceive('make')->with(m::type('string'), m::any(), true)
+            ->andReturn(new SyncFakeJob());
 
-        $this->assertSame(0, $connector->later(60, 'foo', ['data'], 'default'));
+        $result = $this->connector->push('foo', ['data'], 'default')->delay(0);
+        $this->assertSame(0, $result);
     }
 
     public function testPushTriggersProcessingAndProcessedEvents()
