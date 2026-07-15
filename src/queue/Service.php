@@ -8,7 +8,6 @@ use think\Event;
 use think\helper\Arr;
 use think\helper\Str;
 use think\Queue;
-use think\queue\command\FailedTable;
 use think\queue\command\FlushFailed;
 use think\queue\command\ForgetFailed;
 use think\queue\command\Listen;
@@ -52,8 +51,7 @@ class Service extends \think\Service
             Retry::class,
             Work::class,
             Restart::class,
-            Listen::class,
-            FailedTable::class,
+            Listen::class
         ]);
     }
 }
