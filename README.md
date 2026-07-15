@@ -8,6 +8,7 @@
 - `database` —— 数据库驱动
 - `redis` —— Redis 驱动
 - `cmq` —— 腾讯云 CMQ（TDMQ-CMQ）消息队列驱动
+- `mns` —— 阿里云轻量消息队列 MNS 驱动
 - 自定义驱动（传入完整类名即可）
 
 ## 安装
@@ -24,6 +25,7 @@ composer require watsonhaw/think-queue
 |------|-----------------|
 | `redis` | PHP 扩展 `redis`  |
 | `cmq` | 无依赖（原生 curl 实现） |
+| `mns` | `aliyun/aliyun-mns-php-sdk >= 1.0.0` |
 
 ## 配置
 
@@ -64,6 +66,14 @@ return [
             'endpoint'             => '',
             'polling_wait_seconds' => 0,
         ],
+        'mns' => [
+            'type'         => 'mns',
+            'queue'        => 'default',
+            'access_id'    => '',
+            'access_key'   => '',
+            'endpoint'     => 'https://{AccountId}.mns.{RegionId}.aliyuncs.com',
+            'wait_seconds' => 0,
+        ],
     ],
 
     // 失败任务表配置
@@ -84,6 +94,16 @@ return [
 | `region` | `ap-guangzhou` | 腾讯云地域（如 `ap-guangzhou` / `ap-shanghai` / `ap-beijing` 等），用于查询队列详情（size） |
 | `endpoint` | `''` | CMQ 原生接口入口地址，从 TDMQ CMQ 版控制台复制（如 `https://cmq-gz.publicXXX.tencenttdmq.com`），用于消息投递/消费/删除 |
 | `polling_wait_seconds` | `0` | ReceiveMessage 长轮询等待时长（0 表示短轮询，最大 30 秒） |
+
+### MNS 配置项说明
+
+| 配置项 | 默认值 | 说明 |
+|--------|--------|------|
+| `queue` | `default` | 默认队列名 |
+| `access_id` | `''` | 阿里云 AccessKey ID |
+| `access_key` | `''` | 阿里云 AccessKey Secret |
+| `endpoint` | `''` | MNS 外网接入地址，形如 `https://1234567890123456.mns.cn-hangzhou.aliyuncs.com` |
+| `wait_seconds` | `0` | ReceiveMessage 长轮询等待时长（0 表示短轮询，最大 30 秒） |
 
 ## 创建任务类
 
@@ -220,6 +240,7 @@ Queue::push('app\job\Notification@sendSms', ['to' => '13800138000']);
 - `database` 驱动：任务 ID（`int`）
 - `redis` 驱动：消息 `id`（`string`）
 - `cmq` 驱动：消息 `MsgId`（`string`）
+- `mns` 驱动：消息 `MessageId`（`string`）
 
 ## 监听任务并执行
 
@@ -234,6 +255,9 @@ php think queue:work redis --queue=high
 
 # 使用 CMQ 驱动
 php think queue:work cmq --queue=high
+
+# 使用 MNS 驱动
+php think queue:work mns --queue=high
 
 # 仅执行一次后退出
 php think queue:work --once
@@ -305,6 +329,41 @@ Queue::connection('cmq')->push('app\job\SendEmail', ['to' => 'user@example.com']
 Queue::connection('cmq')->push('app\job\SendEmail', [], 'high');
 ```
 
+## MNS 驱动说明
+
+MNS 驱动基于阿里云轻量消息队列 MNS，使用官方 SDK `aliyun/aliyun-mns-php-sdk` 的 `SendMessage` / `ReceiveMessage` / `DeleteMessage` 接口，无需自建消息中间件。
+
+### 安装 SDK
+
+```bash
+composer require aliyun/aliyun-mns-php-sdk ">=1.0.0"
+```
+
+### 关键特点
+
+- **延迟投递**：`push(...)->delay($seconds)` 对应 MNS 原生 `DelaySeconds` 参数，无需应用层维护 delayed/reserved 队列
+- **长轮询**：支持 `WaitSeconds`（0–30 秒），减少空轮询开销
+- **消费确认**：任务执行成功后调用 `$job->delete()`，对应 MNS `DeleteMessage`
+- **发布与重新入队**：`$job->release(int $delay)` 先删除原消息，再投递一条含最新 `attempts` 的新消息（可带 `DelaySeconds`），使 `maxTries` 与 failed 机制正常工作
+- **队列大小估算**：`Queue::size()` 通过 MNS `GetQueueAttributes` 的 `ApproximateNumberOfMessages` 做近似估算
+
+### 使用示例
+
+```php
+use think\facade\Queue;
+
+// 立即投递到默认队列（MNS 队列名：`default`）
+Queue::connection('mns')->push('app\job\SendEmail', ['to' => 'user@example.com']);
+
+// 延迟 5 分钟投递（MNS 原生支持）
+Queue::connection('mns')->push('app\job\SendEmail', ['to' => 'user@example.com'])->delay(300);
+
+// 推送到指定队列
+Queue::connection('mns')->push('app\job\SendEmail', [], 'high');
+```
+
+> 使用前需在阿里云 MNS 控制台创建对应队列（如 `default` / `high`），并确保 AccessKey 具有相应队列的操作权限。
+
 ## 失败任务管理
 
 | 命令 | 作用 |
@@ -348,4 +407,4 @@ $this->app->event->listen(JobFailed::class, function (JobFailed $event): void {
 |----|------|
 | ThinkPHP | `^8.0` |
 | PHP | `>= 8.0` |
-| 可选扩展 | `redis`（使用 redis 驱动时）、`pcntl`（信号处理，可选） |
+| 可选扩展 | `redis`（使用 redis 驱动时）、`aliyun/aliyun-mns-php-sdk >= 1.0.0`（使用 mns 驱动时）、`pcntl`（信号处理，可选） |

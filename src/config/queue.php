@@ -40,6 +40,14 @@ return [
             'endpoint'             => '',
             'polling_wait_seconds' => 0,
         ],
+        'mns'      => [
+            'type'         => 'mns',
+            'queue'        => 'default',
+            'access_id'    => '',
+            'access_key'   => '',
+            'endpoint'     => 'https://{AccountId}.mns.{RegionId}.aliyuncs.com',
+            'wait_seconds' => 0,
+        ],
     ],
     'failed'      => [
         'type'  => 'none',
