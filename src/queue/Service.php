@@ -15,7 +15,6 @@ use think\queue\command\Listen;
 use think\queue\command\ListFailed;
 use think\queue\command\Restart;
 use think\queue\command\Retry;
-use think\queue\command\Table;
 use think\queue\command\Work;
 
 /**
@@ -47,7 +46,6 @@ class Service extends \think\Service
     public function boot(): void
     {
         $this->commands([
-            Table::class,
             FlushFailed::class,
             ForgetFailed::class,
             ListFailed::class,

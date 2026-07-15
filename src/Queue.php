@@ -14,7 +14,6 @@ namespace think;
 
 use think\queue\Connector;
 use think\queue\connector\Cmq;
-use think\queue\connector\Database;
 use think\queue\connector\Mns;
 use think\queue\connector\Redis;
 use RuntimeException;
@@ -25,7 +24,6 @@ use RuntimeException;
  *
  * @mixin Mns
  * @mixin Cmq
- * @mixin Database
  * @mixin Redis
  *
  * @property-read App    $app

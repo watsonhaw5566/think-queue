@@ -5,7 +5,6 @@
 内置驱动：
 
 - `sync` —— 同步执行（默认，调试用）
-- `database` —— 数据库驱动
 - `redis` —— Redis 驱动
 - `cmq` —— 腾讯云 CMQ（TDMQ-CMQ）消息队列驱动
 - `mns` —— 阿里云轻量消息队列 MNS 驱动
@@ -40,12 +39,6 @@ return [
     'connections' => [
         'sync' => [
             'type' => 'sync',
-        ],
-        'database' => [
-            'type'       => 'database',
-            'queue'      => 'default',
-            'table'      => 'jobs',
-            'connection' => null,
         ],
         'redis' => [
             'type'       => 'redis',
@@ -237,7 +230,6 @@ Queue::push('app\job\Notification@sendSms', ['to' => '13800138000']);
 驱动返回值（由 `pushRaw` / `dispatch()` 返回）：
 
 - `sync` 驱动：`0`（同步执行完成；若设置了 `delay` 会在当前进程 `sleep()` 模拟延迟）
-- `database` 驱动：任务 ID（`int`）
 - `redis` 驱动：消息 `id`（`string`）
 - `cmq` 驱动：消息 `MsgId`（`string`）
 - `mns` 驱动：消息 `MessageId`（`string`）
@@ -289,16 +281,9 @@ php think queue:work redis --queue=default --delay=0 --memory=128 --sleep=3 --tr
 
 > `queue:work` 以单个长驻进程方式运行，启动后一次性加载代码，性能更高。**生产环境推荐使用 `queue:work`，并配合 **supervisor** 或 systemd 保证进程常驻。注意：修改任务类代码后需要重启 worker 进程才能生效。
 
-## 数据库驱动表迁移
+## 失败任务表迁移
 
-使用 `database` 驱动前需要创建 `jobs` 数据表：
-
-```bash
-php think queue:table
-php think migrate:run
-```
-
-如果需要记录失败任务：
+如需记录失败任务，创建 `failed_jobs` 表：
 
 ```bash
 php think queue:failed-table

@@ -40,7 +40,7 @@ use RuntimeException;
  *   - endpoint                -> CMQ 原生接口入口地址（如 https://cmq-gz.publicXXX.tencenttdmq.com）
  *
  * release 实现：先 DeleteMessage 删除原消息，再 SendMessage 重新投递一条
- *（payload 包含最新的 attempts），与 Redis/Database 驱动保持一致。
+ *（payload 包含最新的 attempts），与 Redis 驱动保持一致。
  *
  * CMQ 本身支持 delaySeconds 用于延迟投递，因此 later() 会直接使用原生能力。
  */

@@ -36,7 +36,7 @@ class Sync extends Connector
 
         if ($delay !== null && $delay !== 0) {
             // Sync 连接器没有持久化队列；在当前进程内 sleep() 模拟延迟，
-            // 仅用于开发/演示。生产环境请使用 Redis/Database 连接器。
+            // 仅用于开发/演示。生产环境请使用 Redis/CMQ/MNS 连接器。
             if ($delay instanceof DateTimeInterface) {
                 $sleepSec = max(0, $delay->getTimestamp() - time());
             } else {
