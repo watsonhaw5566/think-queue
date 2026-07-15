@@ -13,16 +13,10 @@
 return [
     'default'     => 'sync',
     'connections' => [
-        'sync'     => [
+        'sync'  => [
             'type' => 'sync',
         ],
-        'database' => [
-            'type'       => 'database',
-            'queue'      => 'default',
-            'table'      => 'jobs',
-            'connection' => null,
-        ],
-        'redis'    => [
+        'redis' => [
             'type'       => 'redis',
             'queue'      => 'default',
             'host'       => '127.0.0.1',
@@ -32,7 +26,7 @@ return [
             'timeout'    => 0,
             'persistent' => false,
         ],
-        'cmq'      => [
+        'cmq'   => [
             'type'                 => 'cmq',
             'queue'                => 'default',
             'secret_id'            => '',
@@ -41,7 +35,7 @@ return [
             'endpoint'             => '',
             'polling_wait_seconds' => 0,
         ],
-        'mns'      => [
+        'mns'   => [
             'type'         => 'mns',
             'queue'        => 'default',
             'access_id'    => '',
@@ -51,7 +45,6 @@ return [
         ],
     ],
     'failed'      => [
-        'type'  => 'none',
-        'table' => 'failed_jobs',
+        'type' => 'none'
     ],
 ];
