@@ -34,7 +34,7 @@ use RuntimeException;
  * 参考文档：https://help.aliyun.com/zh/mns/developer-reference/queue-queue
  *
  * release 实现：先 deleteMessage 删除原消息，再 SendMessage 重新投递一条
- *（payload 中已写入最新的 attempts），与 Redis/Database 驱动保持一致。
+ *（payload 中已写入最新的 attempts），与 Redis 驱动保持一致。
  *
  * MNS 原生支持 DelaySeconds 用于延迟投递，因此 later() 会直接使用原生能力。
  */
@@ -82,6 +82,12 @@ class Mns extends Connector
         int    $waitSeconds = 0,
         ?Client $client = null,
     ) {
+        if ($client === null && !class_exists(Client::class)) {
+            throw new RuntimeException(
+                'MNS SDK 未安装：请执行 composer require aliyun/aliyun-mns-php-sdk (>=1.0.0)。'
+            );
+        }
+
         $this->accessId     = $accessId;
         $this->accessKey    = $accessKey;
         $this->endpoint     = rtrim($endpoint, '/');
@@ -99,6 +105,12 @@ class Mns extends Connector
      */
     public static function __make(array $config): self
     {
+        if (!class_exists(Client::class)) {
+            throw new RuntimeException(
+                'MNS SDK 未安装：请执行 composer require aliyun/aliyun-mns-php-sdk'
+            );
+        }
+
         $accessId  = (string) ($config['access_id'] ?? '');
         $accessKey = (string) ($config['access_key'] ?? '');
         $endpoint  = (string) ($config['endpoint'] ?? '');
