@@ -69,10 +69,9 @@ return [
         ],
     ],
 
-    // 失败任务表配置
+    // 失败任务配置
     'failed' => [
         'type'  => 'none',
-        'table' => 'failed_jobs',
     ],
 ];
 ```
@@ -280,15 +279,6 @@ php think queue:work redis --queue=default --delay=0 --memory=128 --sleep=3 --tr
 | `--tries` | `0` | 任务最大重试次数，`0` 表示无限重试 |
 
 > `queue:work` 以单个长驻进程方式运行，启动后一次性加载代码，性能更高。**生产环境推荐使用 `queue:work`，并配合 **supervisor** 或 systemd 保证进程常驻。注意：修改任务类代码后需要重启 worker 进程才能生效。
-
-## 失败任务表迁移
-
-如需记录失败任务，创建 `failed_jobs` 表：
-
-```bash
-php think queue:failed-table
-php think migrate:run
-```
 
 ## CMQ 驱动说明
 

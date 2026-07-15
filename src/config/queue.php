@@ -45,7 +45,6 @@ return [
         ],
     ],
     'failed'      => [
-        'type'  => 'none',
-        'table' => 'failed_jobs',
+        'type' => 'none'
     ],
 ];
