@@ -34,15 +34,18 @@
   },
   "require-dev": {
     "ext-redis": "*",
+    "aliyun/aliyun-mns-php-sdk": ">=1.0.0",
+    "friendsofphp/php-cs-fixer": "^3.95",
     "mockery/mockery": "^1.2",
     "phpstan/phpstan": "^2.2",
     "phpunit/phpunit": "^12.0",
     "topthink/framework": "^8.0",
     "watsonhaw/think-migration": "^4.0"
   },
-  "suggest": {
-    "ext-redis": "Required to use Redis connection."
-  },
+    "suggest": {
+        "aliyun/aliyun-mns-php-sdk": "Required to use Aliyun MNS queue. (>=1.0.0)",
+        "ext-redis": "Required to use Redis connection."
+    },
   "extra": {
     "think": {
       "services": [
@@ -57,7 +60,9 @@
     "sort-packages": true
   },
   "scripts": {
-    "test": "phpunit --colors",
-    "analyze": "phpstan --no-progress --memory-limit=1G"
+    "test": "phpunit",
+    "analyze": "phpstan --no-progress --memory-limit=1G",
+    "fix-style": "php-cs-fixer fix",
+    "check-style": "php-cs-fixer fix --dry-run"
   }
 }

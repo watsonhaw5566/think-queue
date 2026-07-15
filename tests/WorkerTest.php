@@ -17,6 +17,7 @@ use think\queue\event\JobProcessed;
 use think\queue\event\JobProcessing;
 use think\queue\exception\MaxAttemptsExceededException;
 use think\queue\Job;
+use Throwable;
 
 class WorkerTest extends TestCase
 {
@@ -44,7 +45,7 @@ class WorkerTest extends TestCase
     public function testJobCanBeFired()
     {
 
-        $worker = $this->getWorker(['default' => [$job = new WorkerFakeJob]]);
+        $worker = $this->getWorker(['default' => [$job = new WorkerFakeJob()]]);
 
         $worker->runNextJob('sync', 'default');
 
@@ -56,8 +57,8 @@ class WorkerTest extends TestCase
     public function testWorkerCanWorkUntilQueueIsEmpty()
     {
         $worker = $this->getWorker(['default' => [
-            $firstJob = new WorkerFakeJob,
-            $secondJob = new WorkerFakeJob,
+            $firstJob  = new WorkerFakeJob(),
+            $secondJob = new WorkerFakeJob(),
         ]]);
 
         $this->expectException(LoopBreakerException::class);
@@ -79,10 +80,10 @@ class WorkerTest extends TestCase
     {
         $worker = $this->getWorker([
             'high' => [
-                $highJob = new WorkerFakeJob,
-                $secondHighJob = new WorkerFakeJob,
+                $highJob       = new WorkerFakeJob(),
+                $secondHighJob = new WorkerFakeJob(),
             ],
-            'low'  => [$lowJob = new WorkerFakeJob],
+            'low'  => [$lowJob = new WorkerFakeJob()],
         ]);
 
         $worker->runNextJob('sync', 'high,low');
@@ -135,7 +136,7 @@ class WorkerTest extends TestCase
 
     public function testJobIsReleasedOnException()
     {
-        $e = new RuntimeException;
+        $e = new RuntimeException();
 
         $job = new WorkerFakeJob(function () use ($e) {
             throw $e;
@@ -153,9 +154,9 @@ class WorkerTest extends TestCase
 
     public function testJobIsNotReleasedIfItHasExceededMaxAttempts()
     {
-        $e = new RuntimeException;
+        $e = new RuntimeException();
 
-        $job           = new WorkerFakeJob(function ($job) use ($e) {
+        $job = new WorkerFakeJob(function ($job) use ($e) {
             // In normal use this would be incremented by being popped off the queue
             $job->attempts++;
 
@@ -177,7 +178,7 @@ class WorkerTest extends TestCase
 
     public function testJobIsNotReleasedIfItHasExpired()
     {
-        $e = new RuntimeException;
+        $e = new RuntimeException();
 
         $job = new WorkerFakeJob(function ($job) use ($e) {
             // In normal use this would be incremented by being popped off the queue
@@ -313,7 +314,7 @@ class Worker extends \think\queue\Worker
     {
         $this->stoppedWithStatus = $status;
 
-        throw new LoopBreakerException;
+        throw new LoopBreakerException();
     }
 
     protected function stopIfNecessary(?Job $job, mixed $lastRestart, int $memory): void
@@ -333,13 +334,13 @@ class LoopBreakerException extends RuntimeException
 
 class WorkerFakeJob extends \think\queue\Job
 {
-    public bool $fired      = false;
-    public             $callback;
-    public             $releaseAfter;
-    public ?int        $maxTries   = null;
-    public ?int        $timeoutAt  = null;
-    public int         $attempts   = 0;
-    public ?\Throwable $failedWith = null;
+    public bool $fired = false;
+    public $callback;
+    public $releaseAfter;
+    public ?int        $maxTries  = null;
+    public ?int        $timeoutAt = null;
+    public int         $attempts  = 0;
+    public ?Throwable $failedWith = null;
 
     // 从父类继承并重写为 public 以支持测试中直接读取。
     public bool $deleted  = false;
@@ -364,6 +365,7 @@ class WorkerFakeJob extends \think\queue\Job
         if ($name === null) {
             return [];
         }
+
         return $default;
     }
 
@@ -408,7 +410,7 @@ class WorkerFakeJob extends \think\queue\Job
         $this->failed = true;
     }
 
-    public function failed(\Throwable $e): void
+    public function failed(Throwable $e): void
     {
         $this->markAsFailed();
         $this->failedWith = $e;

@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -11,7 +12,6 @@
 
 namespace think\queue\connector;
 
-use Closure;
 use Exception;
 use RedisException;
 use RuntimeException;
@@ -19,6 +19,7 @@ use think\helper\Str;
 use think\queue\Connector;
 use think\queue\InteractsWithTime;
 use think\queue\job\Redis as RedisJob;
+use Throwable;
 
 class Redis extends Connector
 {
@@ -36,6 +37,14 @@ class Redis extends Connector
     protected ?int $retryAfter = 60;
 
     protected ?int $blockFor = null;
+
+    public function __construct($redis, string $default = 'default', int $retryAfter = 60, ?int $blockFor = null)
+    {
+        $this->redis      = $redis;
+        $this->default    = $default;
+        $this->retryAfter = $retryAfter;
+        $this->blockFor   = $blockFor;
+    }
 
     /**
      * Detect "connection went away" or other recoverable Redis errors.
@@ -69,14 +78,6 @@ class Redis extends Connector
         }
     }
 
-    public function __construct($redis, string $default = 'default', int $retryAfter = 60, ?int $blockFor = null)
-    {
-        $this->redis      = $redis;
-        $this->default    = $default;
-        $this->retryAfter = $retryAfter;
-        $this->blockFor   = $blockFor;
-    }
-
     /**
      * @param array<string, mixed> $config
      * @throws Exception When the Redis extension is not available.
@@ -87,7 +88,7 @@ class Redis extends Connector
             throw new Exception('redis 扩展未安装');
         }
 
-        $redis = new class($config) {
+        $redis = new class ($config) {
             /** @var array<string, mixed> */
             protected array $config;
 
@@ -104,15 +105,15 @@ class Redis extends Connector
 
             protected function createClient(): \Redis
             {
-                $config = $this->config;
-                $host   = (string) ($config['host'] ?? '127.0.0.1');
-                $port   = (int) ($config['port'] ?? 6379);
-                $timeout = (float) ($config['timeout'] ?? 5);
+                $config     = $this->config;
+                $host       = (string) ($config['host'] ?? '127.0.0.1');
+                $port       = (int) ($config['port'] ?? 6379);
+                $timeout    = (float) ($config['timeout'] ?? 5);
                 $persistent = (bool) ($config['persistent'] ?? false);
-                $password = $config['password'] ?? '';
-                $select   = (int) ($config['select'] ?? 0);
+                $password   = $config['password'] ?? '';
+                $select     = (int) ($config['select'] ?? 0);
 
-                $client = new \Redis;
+                $client    = new \Redis();
                 $connected = $persistent
                     ? @$client->pconnect($host, $port, $timeout)
                     : @$client->connect($host, $port, $timeout);
@@ -191,8 +192,10 @@ class Redis extends Connector
                     $payload
                 )) {
                     $decoded = json_decode($payload, true);
+
                     return is_array($decoded) ? ($decoded['id'] ?? null) : null;
                 }
+
                 return null;
             });
         }
@@ -200,8 +203,10 @@ class Redis extends Connector
         return $this->withRedisRetry(function () use ($queue, $payload): ?string {
             if ($this->redis->rPush($this->getQueue($queue), $payload)) {
                 $decoded = json_decode($payload, true);
+
                 return is_array($decoded) ? ($decoded['id'] ?? null) : null;
             }
+
             return null;
         });
     }
@@ -258,12 +263,14 @@ class Redis extends Connector
 
                 if (empty($jobs)) {
                     $this->redis->unwatch();
+
                     return;
                 }
 
                 $jobCount = count($jobs);
 
                 $this->redis->multi();
+
                 try {
                     $this->redis->zRemRangeByRank($from, 0, $jobCount - 1);
 
@@ -288,6 +295,7 @@ class Redis extends Connector
                     } catch (RedisException $discardException) {
                         // discard() may throw if we're not in MULTI — ignore.
                     }
+
                     throw $e;
                 }
             }
@@ -317,6 +325,7 @@ class Redis extends Connector
             if ($result === false || $result === null) {
                 return null;
             }
+
             return (string) $result;
         });
 
@@ -332,11 +341,12 @@ class Redis extends Connector
             } catch (RedisException $e) {
                 // Redis 不可用 — 至少不要让 worker 崩溃。
             }
+
             return null;
         }
 
         $decoded['attempts'] = (int) ($decoded['attempts'] ?? 0) + 1;
-        $reservedPayload = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+        $reservedPayload     = json_encode($decoded, JSON_UNESCAPED_UNICODE);
 
         try {
             $reservedOk = $this->withRedisRetry(function () use ($reservedKey, $availableAt, $reservedPayload): bool {
@@ -345,6 +355,7 @@ class Redis extends Connector
 
             if (!$reservedOk) {
                 $this->redis->lPush($queue, $rawBody);
+
                 return null;
             }
         } catch (RedisException $e) {
@@ -353,6 +364,7 @@ class Redis extends Connector
             } catch (RedisException $pushError) {
                 // 回写也失败 — 交由上层重试，不二次 throw。
             }
+
             return null;
         }
 
@@ -377,6 +389,7 @@ class Redis extends Connector
             if (empty($result) || !is_array($result) || !isset($result[1]) || !is_string($result[1])) {
                 return null;
             }
+
             return $result[1];
         });
 
@@ -392,11 +405,12 @@ class Redis extends Connector
             } catch (RedisException $e) {
                 // Redis 不可用 — 至少不要让 worker 崩溃。
             }
+
             return null;
         }
 
         $decoded['attempts'] = (int) ($decoded['attempts'] ?? 0) + 1;
-        $reservedPayload = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+        $reservedPayload     = json_encode($decoded, JSON_UNESCAPED_UNICODE);
 
         try {
             $reservedOk = $this->withRedisRetry(function () use ($reservedKey, $availableAt, $reservedPayload): bool {
@@ -405,6 +419,7 @@ class Redis extends Connector
 
             if (!$reservedOk) {
                 $this->redis->lPush($queue, $rawBody);
+
                 return null;
             }
         } catch (RedisException $e) {
@@ -413,6 +428,7 @@ class Redis extends Connector
             } catch (RedisException $pushError) {
                 // 回写也失败 — 交由上层重试，不二次 throw。
             }
+
             return null;
         }
 
@@ -434,8 +450,8 @@ class Redis extends Connector
         $prefixed    = $this->getQueue($queue);
         $reserved    = $job->getReservedJob();
         $reservedKey = $prefixed . ':reserved';
-        $delayedKey   = $prefixed . ':delayed';
-        $availableAt  = $this->availableAt($delay);
+        $delayedKey  = $prefixed . ':delayed';
+        $availableAt = $this->availableAt($delay);
 
         $this->withRedisRetry(function () use ($reservedKey, $delayedKey, $reserved, $availableAt): void {
             for ($attempt = 0; $attempt < 3; $attempt++) {
@@ -444,6 +460,7 @@ class Redis extends Connector
                 $score = $this->redis->zScore($reservedKey, $reserved);
                 if ($score === false || $score === null) {
                     $this->redis->unwatch();
+
                     return;
                 }
 
@@ -454,6 +471,7 @@ class Redis extends Connector
                     $execResult = $this->redis->exec();
                 } catch (RedisException $e) {
                     $this->discardMulti();
+
                     throw $e;
                 }
 
@@ -480,7 +498,7 @@ class Redis extends Connector
     {
         return $this->retry(
             $operation,
-            static fn (\Throwable $e): bool => $e instanceof RedisException && self::isRecoverableRedisError($e),
+            static fn (Throwable $e): bool => $e instanceof RedisException && self::isRecoverableRedisError($e),
         );
     }
 
@@ -500,7 +518,7 @@ class Redis extends Connector
         if (function_exists('random_bytes')) {
             try {
                 return bin2hex(random_bytes(16));
-            } catch (\Exception $e) {
+            } catch (Exception $e) {
                 // Fall through to Str::random.
             }
         }
@@ -511,6 +529,7 @@ class Redis extends Connector
     protected function getQueue(?string $queue): string
     {
         $name = $queue ?? $this->default;
+
         return "{queues:{$name}}";
     }
 }

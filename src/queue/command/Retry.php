@@ -61,6 +61,7 @@ class Retry extends Command
 
         if (is_array($decoded) && isset($decoded['attempts'])) {
             $decoded['attempts'] = 0;
+
             return json_encode($decoded);
         }
 

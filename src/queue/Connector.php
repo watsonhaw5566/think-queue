@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -17,6 +18,7 @@ use InvalidArgumentException;
 use think\App;
 use think\Config;
 use think\Event;
+use Throwable;
 
 /**
  * Queue connector base class.
@@ -165,7 +167,7 @@ abstract class Connector
     {
         return [
             'job'       => CallQueuedHandler::class . '@call',
-            'maxTries'  => $job->tries ?? null,
+            'maxTries'  => $job->tries   ?? null,
             'timeout'   => $job->timeout ?? null,
             'timeoutAt' => $this->getJobExpiration($job),
             'data'      => [
@@ -248,20 +250,20 @@ abstract class Connector
      *
      * @template T
      * @param callable(): T $operation
-     * @param callable(\Throwable): bool $isTransient  Return true to retry.
+     * @param callable(Throwable): bool $isTransient  Return true to retry.
      * @return T
-     * @throws \Throwable Last thrown exception if all attempts fail.
+     * @throws Throwable Last thrown exception if all attempts fail.
      */
     protected function retry(callable $operation, callable $isTransient, int $maxAttempts = null): mixed
     {
         $maxAttempts ??= $this->maxAttempts;
-        $attempts = 0;
+        $attempts      = 0;
         $lastException = null;
 
         while ($attempts < $maxAttempts) {
             try {
                 return $operation();
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 $lastException = $e;
                 if (!$isTransient($e)) {
                     throw $e;
@@ -279,6 +281,7 @@ abstract class Connector
     public function setApp(App $app): static
     {
         $this->app = $app;
+
         return $this;
     }
 
@@ -295,6 +298,7 @@ abstract class Connector
     public function setConnection(string $name): static
     {
         $this->connection = $name;
+
         return $this;
     }
 }

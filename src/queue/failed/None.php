@@ -3,6 +3,7 @@
 namespace think\queue\failed;
 
 use think\queue\FailedJob;
+use Throwable;
 
 /**
  * 「不存储」失败任务的空实现。
@@ -12,7 +13,7 @@ use think\queue\FailedJob;
  */
 class None extends FailedJob
 {
-    public function log(string $connection, string $queue, string $payload, \Throwable $exception): mixed
+    public function log(string $connection, string $queue, string $payload, Throwable $exception): mixed
     {
         return null;
     }

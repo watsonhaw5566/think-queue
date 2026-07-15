@@ -5,6 +5,7 @@ namespace think\queue\failed;
 use Carbon\Carbon;
 use think\Db;
 use think\queue\FailedJob;
+use Throwable;
 
 /**
  * 基于数据库表的失败任务存储。
@@ -44,7 +45,7 @@ class Database extends FailedJob
         return new self($db, (string) $config['table']);
     }
 
-    public function log(string $connection, string $queue, string $payload, \Throwable $exception): mixed
+    public function log(string $connection, string $queue, string $payload, Throwable $exception): mixed
     {
         $fail_time = Carbon::now()->toDateTimeString();
 

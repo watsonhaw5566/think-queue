@@ -163,8 +163,10 @@ class RedisConnectorTest extends TestCase
             ->andReturnUsing(function () use ($e, &$firstCall) {
                 if ($firstCall) {
                     $firstCall = false;
+
                     throw $e;
                 }
+
                 return 1;
             });
 

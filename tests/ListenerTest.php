@@ -95,7 +95,7 @@ class ListenerTest extends TestCase
 
     public function testOutputHandlerIsInvokedForWorkerOutput()
     {
-        $called = false;
+        $called   = false;
         $listener = new Listener(__DIR__);
         $listener->setOutputHandler(function ($type, $line) use (&$called) {
             $called = true;
@@ -107,6 +107,7 @@ class ListenerTest extends TestCase
         $process->shouldReceive('run')->once()->with(m::type('callable'))
             ->andReturnUsing(function ($callback) {
                 $callback('out', 'hello');
+
                 return 0;
             });
 

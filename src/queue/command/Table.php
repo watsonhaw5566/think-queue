@@ -18,6 +18,7 @@ class Table extends Command
     {
         if (!$this->app->has('migration.creator')) {
             $this->output->error('Install think-migration first please');
+
             return;
         }
 

@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -13,7 +14,6 @@ namespace think\queue;
 
 use Carbon\Carbon;
 use Exception;
-use RuntimeException;
 use think\Cache;
 use think\Event;
 use think\exception\Handle;
@@ -91,7 +91,7 @@ class Worker
                     $this->queue->connection($connection),
                     $queue
                 );
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 // getNextJob 内部已对单次 pop 做 try/catch；到达这里
                 // 说明后端持续不可用，上报并 sleep 避免 tight loop。
                 $this->handle->report($e);
@@ -105,9 +105,10 @@ class Worker
 
             if ($job !== null) {
                 $this->failedMarkedForCurrentJob = false;
+
                 try {
                     $this->runJob($job, $connection, $maxTries, $delay);
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     // runJob 内部已捕获绝大多数异常；最后的兜底。
                     $this->handle->report($e);
                 }
@@ -164,6 +165,7 @@ class Worker
         pcntl_signal(SIGALRM, static function () use ($worker, $job, $timeout, $connection): void {
             if ($job === null || $job->hasFailed() || $job->isDeleted()) {
                 $worker->softStop(1);
+
                 return;
             }
 
@@ -192,7 +194,7 @@ class Worker
                             )
                         )
                     );
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     // shutdown 阶段不抛出异常。
                 }
             });
@@ -239,6 +241,7 @@ class Worker
         }
 
         $jobTimeout = $job->timeout();
+
         return $jobTimeout !== null ? (int) $jobTimeout : $timeout;
     }
 
@@ -367,7 +370,7 @@ class Worker
 
     protected function markJobAsFailedIfAlreadyExceedsMaxAttempts(string $connection, Job $job, int $maxTries): void
     {
-        $maxTries = $job->maxTries() !== null ? (int) $job->maxTries() : $maxTries;
+        $maxTries  = $job->maxTries() !== null ? (int) $job->maxTries() : $maxTries;
         $timeoutAt = $job->timeoutAt();
 
         if ($timeoutAt !== null && Carbon::now()->getTimestamp() <= (int) $timeoutAt) {
@@ -394,11 +397,13 @@ class Worker
         $timeoutAt = $job->timeoutAt();
         if ($timeoutAt !== null && (int) $timeoutAt <= Carbon::now()->getTimestamp()) {
             $this->failJob($connection, $job, $e);
+
             return;
         }
 
         if ($maxTries > 0 && $job->attempts() >= $maxTries) {
             $this->failJob($connection, $job, $e);
+
             return;
         }
     }
@@ -414,6 +419,7 @@ class Worker
 
         if ($job->isDeleted()) {
             $this->event->trigger(new JobFailed($connection, $job, $e));
+
             return;
         }
 

@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -47,6 +48,7 @@ class Cmq extends Job
     public function attempts(): int
     {
         $value = $this->payload('attempts', 0);
+
         return ((int) $value) + 1;
     }
 

@@ -3,7 +3,6 @@
 namespace think\queue;
 
 use DateTimeInterface;
-use think\queue\Connector;
 
 /**
  * 待投递任务包装器 —— 为 push() 提供 ->delay() 链式语法。
@@ -51,6 +50,7 @@ class PendingDispatch
     public function delay(DateTimeInterface|int|null $delay): mixed
     {
         $this->delay = $delay;
+
         return $this->dispatch();
     }
 

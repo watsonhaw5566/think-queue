@@ -25,6 +25,7 @@ class ListFailed extends Command
     {
         if (count($jobs = $this->getFailedJobs()) === 0) {
             $this->output->info('No failed jobs!');
+
             return;
         }
         $this->displayFailedJobs($jobs);

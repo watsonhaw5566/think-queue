@@ -9,6 +9,8 @@ use think\queue\connector\Sync;
 use think\queue\event\JobFailed;
 use think\queue\event\JobProcessed;
 use think\queue\event\JobProcessing;
+use RuntimeException;
+use Throwable;
 
 class SyncConnectorTest extends TestCase
 {
@@ -78,7 +80,7 @@ class SyncConnectorTest extends TestCase
         try {
             $this->connector->push('FailingJob', [], 'default');
             $this->fail('Expected exception was not thrown');
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             $this->assertSame('bang', $e->getMessage());
         }
 
@@ -100,6 +102,6 @@ class SyncFailingJob
 {
     public function fire($job, $data)
     {
-        throw new \RuntimeException('bang');
+        throw new RuntimeException('bang');
     }
 }

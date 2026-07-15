@@ -2,6 +2,8 @@
 
 namespace think\queue;
 
+use Throwable;
+
 /**
  * 失败任务存储的抽象基类。
  *
@@ -16,10 +18,10 @@ abstract class FailedJob
      * @param string    $connection  连接名
      * @param string    $queue       队列名
      * @param string    $payload     任务的 JSON 序列化内容
-     * @param \Throwable $exception   导致失败的异常（会被转成字符串存入）
+     * @param Throwable $exception   导致失败的异常（会被转成字符串存入）
      * @return int|string|null       新记录的 ID（若存储支持）
      */
-    abstract public function log(string $connection, string $queue, string $payload, \Throwable $exception): mixed;
+    abstract public function log(string $connection, string $queue, string $payload, Throwable $exception): mixed;
 
     /**
      * 取出全部失败任务。
