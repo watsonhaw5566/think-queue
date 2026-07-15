@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -37,7 +38,7 @@ trait Queueable
     /**
      * 任务延迟时间（null 表示不延迟；数字为秒数；也可传入 DateTimeInterface 表示绝对时间）。
      *
-     * @var \DateTimeInterface|int|null
+     * @var DateTimeInterface|int|null
      */
     public $delay = null;
 
@@ -68,7 +69,7 @@ trait Queueable
     /**
      * 设置任务的延迟时间。
      *
-     * @param \DateTimeInterface|int|null $delay 秒数（int）或 绝对时间（DateTimeInterface）
+     * @param DateTimeInterface|int|null $delay 秒数（int）或 绝对时间（DateTimeInterface）
      * @return $this
      */
     public function delay($delay): static

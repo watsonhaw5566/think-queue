@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -23,6 +24,8 @@ use think\queue\Connector;
 use think\queue\InteractsWithTime;
 use think\queue\job\Mns as MnsJob;
 use Throwable;
+use Exception;
+use RuntimeException;
 
 /**
  * 阿里云轻量消息队列 MNS 队列模型驱动。
@@ -163,6 +166,7 @@ class Mns extends Connector
             if (self::isRecoverableMnsError($e)) {
                 return 0;
             }
+
             throw $e;
         }
 
@@ -198,7 +202,7 @@ class Mns extends Connector
         try {
             $res = $queueRef->sendMessage($request);
         } catch (MnsException $e) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 '[MNS SendMessage] ' . $e->getMessage(),
                 (int) $e->getCode() ?: 500,
                 $e
@@ -225,7 +229,7 @@ class Mns extends Connector
             }
 
             if ($e instanceof MnsException) {
-                throw new \RuntimeException(
+                throw new RuntimeException(
                     '[MNS ReceiveMessage] ' . $e->getMessage(),
                     (int) $e->getCode() ?: 500,
                     $e
@@ -272,7 +276,7 @@ class Mns extends Connector
                 return;
             }
 
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 '[MNS DeleteMessage] ' . $e->getMessage(),
                 (int) $e->getCode() ?: 500,
                 $e
@@ -301,7 +305,7 @@ class Mns extends Connector
             $queueRef->deleteMessage($receiptHandle);
         } catch (MnsException $e) {
             if (!self::isRecoverableMnsError($e)) {
-                throw new \RuntimeException(
+                throw new RuntimeException(
                     '[MNS DeleteMessage] ' . $e->getMessage(),
                     (int) $e->getCode() ?: 500,
                     $e
@@ -316,7 +320,7 @@ class Mns extends Connector
             try {
                 $queueRef->sendMessage($request);
             } catch (MnsException $e) {
-                throw new \RuntimeException(
+                throw new RuntimeException(
                     '[MNS SendMessage] ' . $e->getMessage(),
                     (int) $e->getCode() ?: 500,
                     $e
@@ -341,7 +345,7 @@ class Mns extends Connector
         if (function_exists('random_bytes')) {
             try {
                 return bin2hex(random_bytes(16));
-            } catch (\Exception $e) {
+            } catch (Exception $e) {
                 // fallthrough
             }
         }

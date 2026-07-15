@@ -1,4 +1,6 @@
 .idea
 .vscode
 vendor
+
 .phpunit.cache
+.php-cs-fixer.cache

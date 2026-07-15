@@ -5,6 +5,7 @@ namespace think\test\queue;
 use Mockery as m;
 use think\queue\connector\Cmq as CmqQueue;
 use think\queue\job\Cmq as CmqJob;
+use InvalidArgumentException;
 
 class CmqConnectorTest extends TestCase
 {
@@ -55,6 +56,7 @@ class CmqConnectorTest extends TestCase
                     $this->assertNotEmpty($params['SignatureMethod'] ?? null);
                     $this->assertNotEmpty($params['Timestamp'] ?? null);
                     $this->assertNotEmpty($params['Nonce'] ?? null);
+
                     return true;
                 })
             )
@@ -77,6 +79,7 @@ class CmqConnectorTest extends TestCase
                 m::on(function (array $params): bool {
                     $this->assertSame('SendMessage', $params['Action'] ?? null);
                     $this->assertSame(60, (int)($params['delaySeconds'] ?? null));
+
                     return true;
                 })
             )
@@ -99,12 +102,13 @@ class CmqConnectorTest extends TestCase
                 m::on(function (array $params): bool {
                     $this->assertSame('ReceiveMessage', $params['Action'] ?? null);
                     $this->assertSame('default', $params['queueName'] ?? null);
+
                     return true;
                 })
             )
             ->andReturn(json_encode([
-                'code' => 0,
-                'msgBody' => $payload,
+                'code'          => 0,
+                'msgBody'       => $payload,
                 'receiptHandle' => 'handle-abc',
             ]));
 
@@ -139,6 +143,7 @@ class CmqConnectorTest extends TestCase
                     $this->assertSame('DeleteMessage', $params['Action'] ?? null);
                     $this->assertSame('default', $params['queueName'] ?? null);
                     $this->assertSame('handle-to-delete', $params['receiptHandle'] ?? null);
+
                     return true;
                 })
             )
@@ -161,6 +166,7 @@ class CmqConnectorTest extends TestCase
                     $this->assertSame('DeleteMessage', $params['Action'] ?? null);
                     $this->assertSame('default', $params['queueName'] ?? null);
                     $this->assertSame('handle-to-release', $params['receiptHandle'] ?? null);
+
                     return true;
                 })
             )
@@ -175,6 +181,7 @@ class CmqConnectorTest extends TestCase
                     $this->assertSame('default', $params['queueName'] ?? null);
                     $this->assertSame('{"attempts":2}', $params['msgBody'] ?? null);
                     $this->assertSame(30, (int)($params['delaySeconds'] ?? null));
+
                     return true;
                 })
             )
@@ -206,7 +213,7 @@ class CmqConnectorTest extends TestCase
 
     public function testMakeThrowsOnMissingConfig()
     {
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(InvalidArgumentException::class);
         CmqQueue::__make([]);
     }
 
@@ -219,6 +226,7 @@ class CmqConnectorTest extends TestCase
                 m::on(function (string $body): bool {
                     $data = json_decode($body, true);
                     $this->assertSame('default', $data['QueueName'] ?? null);
+
                     return true;
                 }),
                 m::type('array'),
@@ -257,6 +265,7 @@ class CmqConnectorTest extends TestCase
                     $msg = json_decode((string)($params['msgBody'] ?? '{}'), true);
                     $this->assertSame(1, (int)($msg['attempts'] ?? -1));
                     $this->assertSame(15, (int)($params['delaySeconds'] ?? null));
+
                     return true;
                 })
             )
@@ -281,6 +290,7 @@ class CmqConnectorTest extends TestCase
                 m::on(function (array $params): bool {
                     $msg = json_decode((string)($params['msgBody'] ?? '{}'), true);
                     $this->assertSame(3, (int)($msg['attempts'] ?? -1));
+
                     return true;
                 })
             )

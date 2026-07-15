@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -18,6 +19,8 @@ use think\queue\Connector;
 use think\queue\InteractsWithTime;
 use think\queue\job\Cmq as CmqJob;
 use Throwable;
+use Exception;
+use RuntimeException;
 
 /**
  * 腾讯云 CMQ 消息队列驱动（纯原生 curl 实现）。
@@ -84,13 +87,12 @@ class Cmq extends Connector
         string $endpoint,
         string $defaultQueue = 'default',
         int    $pollingWaitSeconds = 0,
-    )
-    {
-        $this->secretId = $secretId;
-        $this->secretKey = $secretKey;
-        $this->region = $region;
-        $this->endpoint = rtrim($endpoint, '/');
-        $this->defaultQueue = $defaultQueue;
+    ) {
+        $this->secretId           = $secretId;
+        $this->secretKey          = $secretKey;
+        $this->region             = $region;
+        $this->endpoint           = rtrim($endpoint, '/');
+        $this->defaultQueue       = $defaultQueue;
         $this->pollingWaitSeconds = $pollingWaitSeconds;
     }
 
@@ -103,10 +105,10 @@ class Cmq extends Connector
      */
     public static function __make(array $config): self
     {
-        $secretId = (string)($config['secret_id'] ?? '');
+        $secretId  = (string)($config['secret_id'] ?? '');
         $secretKey = (string)($config['secret_key'] ?? '');
-        $region = (string)($config['region'] ?? '');
-        $endpoint = (string)($config['endpoint'] ?? '');
+        $region    = (string)($config['region'] ?? '');
+        $endpoint  = (string)($config['endpoint'] ?? '');
 
         if ($secretId === '' || $secretKey === '' || $region === '' || $endpoint === '') {
             throw new InvalidArgumentException(
@@ -152,6 +154,7 @@ class Cmq extends Connector
             if (self::isRecoverableCmqError($e)) {
                 return 0;
             }
+
             throw $e;
         }
 
@@ -204,7 +207,7 @@ class Cmq extends Connector
         $queueName = $this->getQueueName($queue);
 
         $params = [
-            'queueName' => $queueName,
+            'queueName'          => $queueName,
             'pollingWaitSeconds' => $this->pollingWaitSeconds,
         ];
 
@@ -243,7 +246,7 @@ class Cmq extends Connector
         }
 
         $params = [
-            'queueName' => $this->getQueueName($queue),
+            'queueName'     => $this->getQueueName($queue),
             'receiptHandle' => $receiptHandle,
         ];
 
@@ -263,8 +266,7 @@ class Cmq extends Connector
         string $receiptHandle,
         int    $delay = 0,
         string $newPayload = '',
-    ): void
-    {
+    ): void {
         if ($receiptHandle === '') {
             return;
         }
@@ -273,7 +275,7 @@ class Cmq extends Connector
 
         // 1. 删除原消息
         $deleteParams = [
-            'queueName' => $queueName,
+            'queueName'     => $queueName,
             'receiptHandle' => $receiptHandle,
         ];
         $this->callCmqApi('DeleteMessage', $deleteParams);
@@ -281,8 +283,8 @@ class Cmq extends Connector
         // 2. 投递新消息（payload 里已写入最新的 attempts）
         if ($newPayload !== '') {
             $sendParams = [
-                'queueName' => $queueName,
-                'msgBody' => $newPayload,
+                'queueName'    => $queueName,
+                'msgBody'      => $newPayload,
                 'delaySeconds' => max(0, $delay),
             ];
 
@@ -302,34 +304,34 @@ class Cmq extends Connector
      * @param string $action 接口名，如 SendMessage / ReceiveMessage / DeleteMessage
      * @param array<string, mixed> $params 业务参数（不含签名相关）
      * @return array<string, mixed>       接口返回的 JSON 解析结果
-     * @throws \RuntimeException          当 HTTP 失败或接口返回 code != 0
+     * @throws RuntimeException          当 HTTP 失败或接口返回 code != 0
      */
     private function callCmqApi(string $action, array $params): array
     {
-        $params['Action'] = $action;
-        $params['SecretId'] = $this->secretId;
-        $params['Timestamp'] = time();
-        $params['Nonce'] = random_int(100000, 9999999);
+        $params['Action']          = $action;
+        $params['SecretId']        = $this->secretId;
+        $params['Timestamp']       = time();
+        $params['Nonce']           = random_int(100000, 9999999);
         $params['SignatureMethod'] = 'HmacSHA1';
 
         ksort($params, SORT_STRING);
 
         $host = (string)parse_url($this->endpoint, PHP_URL_HOST);
 
-        $signString = 'POST' . $host . '/v2/index.php?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
-        $signature = base64_encode(hash_hmac('sha1', $signString, $this->secretKey, true));
+        $signString          = 'POST' . $host . '/v2/index.php?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+        $signature           = base64_encode(hash_hmac('sha1', $signString, $this->secretKey, true));
         $params['Signature'] = $signature;
 
         $body = $this->doHttpPost($this->endpoint . '/v2/index.php', $params);
         $data = json_decode($body, true);
 
         if (!is_array($data)) {
-            throw new \RuntimeException('CMQ 接口返回数据格式异常: ' . substr($body, 0, 200), 500);
+            throw new RuntimeException('CMQ 接口返回数据格式异常: ' . substr($body, 0, 200), 500);
         }
 
         $code = (int)($data['code'] ?? 0);
         if ($code !== 0) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 sprintf(
                     '[CMQ %s] %s (code=%d)',
                     $action,
@@ -354,12 +356,13 @@ class Cmq extends Connector
     protected function doHttpPost(string $url, array $params): string
     {
         $ch = curl_init($url);
+
         try {
             curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => http_build_query($params, '', '&'),
+                CURLOPT_POST           => true,
+                CURLOPT_POSTFIELDS     => http_build_query($params, '', '&'),
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 10,
+                CURLOPT_TIMEOUT        => 10,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
             ]);
@@ -368,7 +371,8 @@ class Cmq extends Connector
 
             if ($result === false) {
                 $error = curl_error($ch);
-                throw new \RuntimeException('CMQ HTTP 请求失败: ' . $error, 500);
+
+                throw new RuntimeException('CMQ HTTP 请求失败: ' . $error, 500);
             }
 
             return (string)$result;
@@ -391,12 +395,11 @@ class Cmq extends Connector
         string $version,
         string $action,
         array  $payload,
-    ): array
-    {
-        $host = $service . '.tencentcloudapi.com';
-        $url = 'https://' . $host . '/';
+    ): array {
+        $host      = $service . '.tencentcloudapi.com';
+        $url       = 'https://' . $host . '/';
         $timestamp = time();
-        $body = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $body      = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         $signature = $this->signTencentCloudApi($service, $host, $action, $version, $body, $timestamp);
 
@@ -414,16 +417,16 @@ class Cmq extends Connector
         $data = json_decode($resp, true);
 
         if (!is_array($data)) {
-            throw new \RuntimeException('云 API 返回数据格式异常: ' . substr($resp, 0, 200), 500);
+            throw new RuntimeException('云 API 返回数据格式异常: ' . substr($resp, 0, 200), 500);
         }
 
         if (isset($data['Response']['Error'])) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 sprintf(
                     '[%s] %s (%s)',
                     $action,
                     $data['Response']['Error']['Message'] ?? '未知错误',
-                    $data['Response']['Error']['Code'] ?? 'UNKNOWN',
+                    $data['Response']['Error']['Code']    ?? 'UNKNOWN',
                 ),
                 500,
             );
@@ -444,13 +447,14 @@ class Cmq extends Connector
     protected function doHttpPostWithHeaders(string $url, string $body, array $headers): string
     {
         $ch = curl_init($url);
+
         try {
             curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => $body,
-                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_POST           => true,
+                CURLOPT_POSTFIELDS     => $body,
+                CURLOPT_HTTPHEADER     => $headers,
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 10,
+                CURLOPT_TIMEOUT        => 10,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
             ]);
@@ -459,7 +463,8 @@ class Cmq extends Connector
 
             if ($result === false) {
                 $error = curl_error($ch);
-                throw new \RuntimeException('云 API HTTP 请求失败: ' . $error, 500);
+
+                throw new RuntimeException('云 API HTTP 请求失败: ' . $error, 500);
             }
 
             return (string)$result;
@@ -485,29 +490,28 @@ class Cmq extends Connector
         string $version,
         string $body,
         int    $timestamp,
-    ): string
-    {
-        $date = gmdate('Y-m-d', $timestamp);
+    ): string {
+        $date      = gmdate('Y-m-d', $timestamp);
         $algorithm = 'TC3-HMAC-SHA256';
 
-        $httpRequestMethod = 'POST';
-        $canonicalUri = '/';
+        $httpRequestMethod    = 'POST';
+        $canonicalUri         = '/';
         $canonicalQueryString = '';
-        $contentType = 'application/json; charset=utf-8';
-        $canonicalHeaders = "content-type:{$contentType}\nhost:{$host}\n";
-        $signedHeaders = 'content-type;host';
+        $contentType          = 'application/json; charset=utf-8';
+        $canonicalHeaders     = "content-type:{$contentType}\nhost:{$host}\n";
+        $signedHeaders        = 'content-type;host';
         $hashedRequestPayload = hash('sha256', $body);
 
         $canonicalRequest = "{$httpRequestMethod}\n{$canonicalUri}\n{$canonicalQueryString}\n{$canonicalHeaders}\n{$signedHeaders}\n{$hashedRequestPayload}";
 
-        $credentialScope = "{$date}/{$service}/tc3_request";
+        $credentialScope        = "{$date}/{$service}/tc3_request";
         $hashedCanonicalRequest = hash('sha256', $canonicalRequest);
-        $stringToSign = "{$algorithm}\n{$timestamp}\n{$credentialScope}\n{$hashedCanonicalRequest}";
+        $stringToSign           = "{$algorithm}\n{$timestamp}\n{$credentialScope}\n{$hashedCanonicalRequest}";
 
-        $secretDate = hash_hmac('sha256', $date, 'TC3' . $this->secretKey, true);
+        $secretDate    = hash_hmac('sha256', $date, 'TC3' . $this->secretKey, true);
         $secretService = hash_hmac('sha256', $service, $secretDate, true);
         $secretSigning = hash_hmac('sha256', 'tc3_request', $secretService, true);
-        $signature = hash_hmac('sha256', $stringToSign, $secretSigning, false);
+        $signature     = hash_hmac('sha256', $stringToSign, $secretSigning, false);
 
         return "{$algorithm} Credential={$this->secretId}/{$credentialScope}, SignedHeaders={$signedHeaders}, Signature={$signature}";
     }
@@ -518,7 +522,7 @@ class Cmq extends Connector
     protected function createPayloadArray(object|string $job, mixed $data = ''): array
     {
         return array_merge(parent::createPayloadArray($job, $data), [
-            'id' => $this->getRandomId(),
+            'id'       => $this->getRandomId(),
             'attempts' => 0,
         ]);
     }
@@ -528,7 +532,7 @@ class Cmq extends Connector
         if (function_exists('random_bytes')) {
             try {
                 return bin2hex(random_bytes(16));
-            } catch (\Exception $e) {
+            } catch (Exception $e) {
                 // fallthrough
             }
         }
@@ -549,6 +553,7 @@ class Cmq extends Connector
                 return true;
             }
         }
+
         return false;
     }
 }

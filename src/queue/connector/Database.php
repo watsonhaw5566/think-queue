@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -19,6 +20,7 @@ use think\db\Query;
 use think\queue\Connector;
 use think\queue\InteractsWithTime;
 use think\queue\job\Database as DatabaseJob;
+use DateTimeInterface;
 
 class Database extends Connector
 {
@@ -70,6 +72,7 @@ class Database extends Connector
     public function pushRaw(string $payload, ?string $queue = null, array $options = []): mixed
     {
         $delay = $options['delay'] ?? 0;
+
         return $this->pushToDatabase($queue, $payload, $delay);
     }
 
@@ -79,7 +82,7 @@ class Database extends Connector
      */
     public function bulk(iterable $jobs, mixed $data = '', ?string $queue = null): void
     {
-        $queue = $this->getQueue($queue);
+        $queue       = $this->getQueue($queue);
         $availableAt = $this->availableAt();
         $currentTime = $this->currentTime();
 
@@ -130,7 +133,7 @@ class Database extends Connector
     /**
      * Push a raw payload to the database with a given delay.
      */
-    protected function pushToDatabase(?string $queue, string $payload, \DateTimeInterface|int $delay = 0, int $attempts = 0): mixed
+    protected function pushToDatabase(?string $queue, string $payload, DateTimeInterface|int $delay = 0, int $attempts = 0): mixed
     {
         return $this->db->name($this->table)->insertGetId([
             'queue'          => $this->getQueue($queue),

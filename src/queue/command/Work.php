@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -8,6 +9,7 @@
 // +----------------------------------------------------------------------
 // | Author: yunwuxin <448901948@qq.com>
 // +----------------------------------------------------------------------
+
 namespace think\queue\command;
 
 use think\console\Command;
@@ -61,6 +63,7 @@ class Work extends Command
 
         if ($input->getOption('once')) {
             $this->worker->runNextJob($connection, $queue, $delay, $sleep, $tries);
+
             return 0;
         }
 

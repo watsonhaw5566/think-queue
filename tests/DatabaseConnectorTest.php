@@ -61,7 +61,7 @@ class DatabaseConnectorTest extends TestCase
     {
         $this->expectException('InvalidArgumentException');
 
-        $job          = new stdClass;
+        $job          = new stdClass();
         $job->invalid = "\xc3\x28";
 
         $queue = m::mock(Connector::class)->makePartial();
@@ -155,7 +155,7 @@ class DatabaseConnectorTest extends TestCase
 
     public function testReleaseReleasesJobBackOntoDatabase()
     {
-        $job           = new stdClass;
+        $job           = new stdClass();
         $job->id       = 42;
         $job->payload  = json_encode(['job' => 'foo', 'data' => []]);
         $job->attempts = 1;
@@ -252,7 +252,7 @@ class DatabaseConnectorTest extends TestCase
         $createPayload = $class->getMethod('createPayloadArray');
         $createPayload->setAccessible(true);
 
-        $obj       = new stdClass;
+        $obj       = new stdClass();
         $obj->data = 'hello';
 
         $result = $createPayload->invokeArgs($queue, [$obj]);
@@ -297,10 +297,10 @@ class DatabaseConnectorTest extends TestCase
     {
         $queue = m::mock(Connector::class)->makePartial();
 
-        $obj = new stdClass;
+        $obj = new stdClass();
         $this->assertNull($queue->getJobExpiration($obj));
 
-        $obj2            = new stdClass;
+        $obj2            = new stdClass();
         $obj2->timeoutAt = 1234567890;
         $this->assertSame(1234567890, $queue->getJobExpiration($obj2));
     }

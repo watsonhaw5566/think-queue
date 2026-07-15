@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -16,6 +17,7 @@ use think\queue\connector\Cmq;
 use think\queue\connector\Database;
 use think\queue\connector\Mns;
 use think\queue\connector\Redis;
+use RuntimeException;
 
 /**
  * Class Queue
@@ -56,7 +58,7 @@ class Queue extends Manager
         $driver = parent::createDriver($name);
 
         if (!$driver instanceof Connector) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 sprintf('Driver "%s" must be an instance of %s.', $name, Connector::class)
             );
         }

@@ -1,4 +1,5 @@
 <?php
+
 // +----------------------------------------------------------------------
 // | ThinkPHP [ WE CAN DO IT JUST THINK IT ]
 // +----------------------------------------------------------------------
@@ -15,6 +16,8 @@ use Throwable;
 use think\App;
 use think\Config;
 use think\Event;
+use ReflectionMethod;
+use RuntimeException;
 
 /**
  * Handles queued commands.
@@ -47,6 +50,7 @@ class CallQueuedHandler
         if (!is_object($command)) {
             $job->markAsFailed();
             $job->delete();
+
             return;
         }
 
@@ -69,10 +73,10 @@ class CallQueuedHandler
         }
 
         // 同时兼容一个参数和两个参数的 failed() 方法。
-        $reflection = new \ReflectionMethod($command, 'failed');
+        $reflection = new ReflectionMethod($command, 'failed');
 
         if ($reflection->getNumberOfParameters() >= 1) {
-            $command->failed($exception ?? new \RuntimeException('Job execution failed.'));
+            $command->failed($exception ?? new RuntimeException('Job execution failed.'));
         } else {
             $command->failed();
         }
