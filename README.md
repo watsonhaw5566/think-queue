@@ -244,7 +244,16 @@ Queue::push('app\job\Notification@sendSms', ['to' => '13800138000']);
 
 ## 监听任务并执行
 
-### `queue:work` —— 单进程消费（推荐常驻）
+### `queue:listen` —— 开发环境使用（会反复 fork worker，代码修改即时生效）
+
+```bash
+php think queue:listen
+php think queue:listen redis --queue=high --delay=0 --memory=128 --sleep=3 --tries=0
+```
+
+> `queue:listen` 会在父进程中监听队列，每次消费任务时 fork 一个新的 worker 子进程执行。由于每次都会重新加载代码，**开发时修改任务类无需重启进程**，适合本地开发调试。但性能开销较大，**不建议在生产环境使用**。
+
+### `queue:work` —— 生产环境使用（单进程常驻，推荐配合 supervisor）
 
 ```bash
 # 使用默认连接
@@ -278,14 +287,7 @@ php think queue:work redis --queue=default --delay=0 --memory=128 --sleep=3 --tr
 | `--sleep` | `3` | 队列空时的休眠秒数 |
 | `--tries` | `0` | 任务最大重试次数，`0` 表示无限重试 |
 
-### `queue:listen` —— 守护进程监听（会反复 fork worker）
-
-```bash
-php think queue:listen
-php think queue:listen redis --queue=high --delay=0 --memory=128 --sleep=3 --tries=0
-```
-
-> 生产环境推荐配合 **supervisor** 或 systemd 保证进程常驻。
+> `queue:work` 以单个长驻进程方式运行，启动后一次性加载代码，性能更高。**生产环境推荐使用 `queue:work`，并配合 **supervisor** 或 systemd 保证进程常驻。注意：修改任务类代码后需要重启 worker 进程才能生效。
 
 ## 数据库驱动表迁移
 
