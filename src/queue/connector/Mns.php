@@ -366,7 +366,10 @@ class Mns extends Connector
     }
 
     /**
-     * 判断一个异常是否为可忽略的业务级错误（例如队列为空、没有消息、队列不存在等）。
+     * 判断一个异常是否为可忽略的业务级错误（例如队列为空、没有消息、队列不存在、网络超时等）。
+     *
+     * 对于 ReceiveMessage 的长轮询场景，cURL 28（Operation timed out）等网络层错误应当
+     * 视为"本次没拉到消息"，而不是致命错误，否则 worker 会因为偶发的网络抖动不停抛异常。
      */
     public static function isRecoverableMnsError(Throwable $e): bool
     {
@@ -377,7 +380,37 @@ class Mns extends Connector
 
         $message = strtolower($e->getMessage());
 
-        foreach (['not found', 'not exist', 'no message', 'message not exist', 'queue not exist'] as $keyword) {
+        foreach (
+            [
+                'not found',
+                'not exist',
+                'no message',
+                'message not exist',
+                'queue not exist',
+            ] as $keyword
+        ) {
+            if (str_contains($message, $keyword)) {
+                return true;
+            }
+        }
+
+        // cURL / Guzzle 网络层错误：长轮询超时、连接失败、SSL 握手失败、DNS 解析失败等。
+        foreach (
+            [
+                'curl error 28',                // 操作超时（长轮询最常见）
+                'operation timed out',
+                '0 bytes received',
+                'curl error 6',                 // DNS 解析失败
+                'curl error 7',                 // 无法连接主机
+                'curl error 35',                // SSL 握手失败
+                'ssl connect error',
+                'connection refused',
+                'connection reset by peer',
+                'network is unreachable',
+                'resolving timed out',
+                'name or service not known',
+            ] as $keyword
+        ) {
             if (str_contains($message, $keyword)) {
                 return true;
             }

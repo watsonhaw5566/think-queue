@@ -122,6 +122,33 @@ class MnsConnectorTest extends TestCase
         $this->assertNull($connector->pop());
     }
 
+    public function testPopReturnsNullOnCurlTimeout()
+    {
+        $connector = $this->makeConnectorWithMockClient();
+        $queue     = $this->getMockQueue($connector);
+
+        // MNS SDK 在长轮询超时或网络抖动时会抛出 MnsException，消息中包含
+        // "cURL error 28: Operation timed out ... with 0 bytes received"。
+        // 这种情况应视为"没拉到消息"，worker 可继续下一次循环。
+        $queue->shouldReceive('receiveMessage')->once()
+            ->with(m::type(ReceiveMessageRequest::class))
+            ->andThrow(new MnsException(0, 'cURL error 28: Operation timed out after 35002 milliseconds with 0 bytes received'));
+
+        $this->assertNull($connector->pop());
+    }
+
+    public function testPopReturnsNullOnConnectionFailure()
+    {
+        $connector = $this->makeConnectorWithMockClient();
+        $queue     = $this->getMockQueue($connector);
+
+        $queue->shouldReceive('receiveMessage')->once()
+            ->with(m::type(ReceiveMessageRequest::class))
+            ->andThrow(new MnsException(0, 'cURL error 7: Failed to connect to example.com port 443: Connection refused'));
+
+        $this->assertNull($connector->pop());
+    }
+
     public function testPopThrowsOnFatalMnsError()
     {
         $connector = $this->makeConnectorWithMockClient();
